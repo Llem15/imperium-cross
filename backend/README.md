@@ -22,6 +22,33 @@ $env:APP_CORS_ALLOWED_ORIGINS = "http://localhost:3000"
 
 La URL de ejemplo presupone SQL Server escuchando en el puerto TCP 1433. Ajusta host, puerto, instancia y autenticación a la instalación local. `trustServerCertificate=true` es solo para desarrollo local; en producción configura TLS con un certificado de confianza. Usa un login dedicado de SQL Server con permisos mínimos, no `sa`.
 
+## Protección de endpoints
+
+La API usa Spring Security con autenticación HTTP Basic: cada solicitud protegida debe incluir una cuenta activa de `dbo.Usuario`, usando su correo y contraseña. El backend obtiene el rol desde `dbo.Rol`; no se añade un endpoint de inicio de sesión ni se crea una sesión web. Usa esta configuración solo sobre `localhost` o detrás de HTTPS; HTTP Basic envía las credenciales en cada solicitud.
+
+Los usuarios semilla existentes pueden tener la contraseña guardada en texto plano, mientras que las cuentas nuevas usan BCrypt. Para permitir la transición, la primera autenticación correcta de una contraseña antigua actualiza `dbo.Usuario.contrasena` a un hash BCrypt. **Este es el único cambio de datos que hace la seguridad**: actualiza una fila existente al iniciar sesión, no crea tablas ni columnas y no requiere ejecutar scripts SQL. Anota este comportamiento al probarlo con la base compartida. No se registran contraseñas en logs.
+
+`GET /actuator/health` es público y solo devuelve el estado. Los demás endpoints no declarados se deniegan.
+
+| Operación                                            | Roles permitidos                                                                              |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Consultar ejercicios, planes y productos             | Administrador, Recepción, Entrenador y Cliente                                                |
+| Consultar, crear o editar clientes                   | Administrador y Recepción                                                                     |
+| Desactivar clientes                                  | Administrador                                                                                 |
+| Consultar y gestionar matrículas, pagos y asistencia | Administrador y Recepción                                                                     |
+| Crear, editar o desactivar planes y productos        | Administrador                                                                                 |
+| Consultar rutinas y ejercicios                       | Administrador y Entrenador                                                                    |
+| Crear rutinas                                        | Administrador y Entrenador                                                                    |
+| Editar o desactivar rutinas                          | Administrador; Entrenador solo si la rutina no está asignada a clientes de otros entrenadores |
+| Gestionar horarios y reservas                        | Administrador                                                                                 |
+| Sección nutricional (`/api/nutricion/**`)            | Cliente                                                                                       |
+
+La respuesta para una solicitud sin credenciales válidas es `401`; si la cuenta está autenticada pero su rol no tiene permiso, es `403`. El entrenador solo recibe nombres de clientes asignados a él en `GET /api/rutinas`. Las reservas siguen limitadas a Administración porque sus operaciones aceptan IDs de membresía/reserva sin comprobar propiedad de socio; no se deben habilitar para Cliente hasta implementar esa comprobación.
+
+La interfaz Next.js todavía usa un login de demostración y no envía credenciales HTTP Basic. Por eso, las pantallas conectadas a la API recibirán `401` hasta que se integre una autenticación real en el frontend. Para comprobar esta fase, usa un cliente API como Postman: selecciona **Basic Auth**, introduce el correo y la contraseña de una cuenta de la base, y prueba los roles permitidos y denegados. La configuración no modifica el esquema SQL.
+
+`src/main/resources/application.properties` limita el servidor a `127.0.0.1` por defecto. `SERVER_ADDRESS` permite cambiarlo explícitamente; no expongas la API en una red ni en producción sin TLS.
+
 Para permitir el CRUD de clientes y registrar/confirmar pagos, el usuario SQL de la aplicación necesita lectura de roles/clientes/membresías/planes/pagos y escritura en `Usuario`, `Cliente`, `Membresia` y `Pago`:
 
 ```sql
@@ -104,8 +131,82 @@ Los endpoints operan sobre las tablas existentes `Rol`, `Usuario`, `Cliente`, `M
 
 La carpeta `INTEGRADORII-BD` contiene el DDL; `01_CrearBd.sql` crea la base `Imperiumcross-bd`. La configuración de ejemplo apunta a esa base. Verifica que la base esté creada y que el usuario de aplicación tenga permisos de lectura antes de iniciar la API.
 
+## Sección nutricional
+
+Solo rol Cliente. El cliente se toma del usuario autenticado; un registro de otro socio responde `404`.
+
+| Método y ruta                                            | Respuesta                                         |
+| -------------------------------------------------------- | ------------------------------------------------- |
+| `GET /api/nutricion/metas`                               | Metas diarias                                     |
+| `GET /api/nutricion/comidas?fecha=AAAA-MM-DD`            | Comidas guardadas; `fecha` opcional, hora de Perú |
+| `POST /api/nutricion/analisis` (multipart, campo `foto`) | Análisis `Pendiente`                              |
+| `POST /api/nutricion/analisis/{id}/guardar`              | Comida guardada                                   |
+| `DELETE /api/nutricion/comidas/{id}`                     | `204`, borrado lógico                             |
+| `GET /api/nutricion/comidas/{id}/imagen`                 | Foto (JPEG de 1280 px, sin EXIF)                  |
+
+| Código | Caso                                                                |
+| ------ | ------------------------------------------------------------------- |
+| `400`  | Foto vacía, de más de 5 MB o no JPEG/PNG/WebP; id o fecha inválidos |
+| `403`  | Rol distinto de Cliente o cliente inactivo                          |
+| `404`  | Registro inexistente o de otro socio                                |
+| `422`  | La foto no es comida                                                |
+| `503`  | IA no disponible: límite superado, error o respuesta inválida       |
+
+- Tablas: `docs/nutricion-bd-propuesta.sql` (propuesta; revisar y ejecutar en SSMS).
+- Los análisis `Pendiente` de más de 24 h se borran al analizar otra foto.
+- En el plan gratuito de Gemini, Google puede usar las fotos enviadas; la pantalla lo avisa.
+
+### Variables de entorno
+
+| Variable                                    | Por defecto | Uso                                                       |
+| ------------------------------------------- | ----------- | --------------------------------------------------------- |
+| `NUTRITION_AI_PROVIDER`                     | `simulated` | `simulated` o `gemini`                                    |
+| `GEMINI_API_KEY`                            | —           | Key de Google AI Studio. Nunca en código ni en git        |
+| `GEMINI_MODEL`                              | —           | ID exacto copiado de AI Studio, p. ej. `gemini-3.6-flash` |
+| `GEMINI_READ_TIMEOUT_SECONDS`               | `60`        | Espera máxima de Gemini, de 5 a 300                       |
+| `SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE`    | `1MB`       | Usar `5MB`                                                |
+| `SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE` | `10MB`      | Usar `6MB`                                                |
+| `NEXT_PUBLIC_NUTRITION_SOURCE` (frontend)   | `mock`      | `api` para usar este backend                              |
+
+Con `gemini` sin key o sin modelo, se usa el simulado y se registra una advertencia.
+
+### Probar con Postman
+
+1. **Authorization** → **Basic Auth** con el correo y la contraseña de una cuenta Cliente.
+2. `POST /api/nutricion/analisis` → **Body** → **form-data** → clave `foto` de tipo **File**.
+3. Con el `id` devuelto: `POST /api/nutricion/analisis/{id}/guardar`.
+4. `GET /api/nutricion/comidas`.
+
+### Test real con Gemini (opcional)
+
+Se omite si faltan las variables. La key y la foto no se guardan.
+
+```powershell
+$env:GEMINI_API_KEY = "<key>"
+$env:GEMINI_MODEL = "<modelo>"
+$env:GEMINI_TEST_PHOTO = "C:\ruta\comida.jpg"
+.\gradlew.bat test --tests "*GeminiLiveIntegrationTest" --rerun
+```
+
+### Solución de problemas
+
+| Síntoma                                                              | Solución                                                         |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| El test real se cuelga hasta el timeout tras cambiar de red o de VPN | `.\gradlew.bat --stop` y repetir                                 |
+| `503` al analizar                                                    | Ver el motivo en el log: `Análisis nutricional no disponible: …` |
+| Error al subir fotos de más de 1 MB                                  | Definir las variables `SPRING_SERVLET_MULTIPART_*`               |
+
 ## Planes oficiales
 
 El catálogo oficial usa Plan Básico (S/ 39.99), Plan Premium (S/ 69.99) y Plan Pro (S/ 99.99), todos por 30 días. El paso `04_datosMembresiasPagos.sql` de la carpeta de scripts SQL mantiene ese catálogo para instalaciones de demostración nuevas.
 
 La autenticación y autorización aún no están implementadas. No expongas la API a usuarios reales hasta añadirlas y validar permisos en el servidor.
+
+-------implementaciones nuevas--------
+
+- Se añadió Spring Security con autenticación HTTP Basic sin estado. Las rutas de API requieren credenciales y permisos según el rol; las solicitudes a rutas no reconocidas se deniegan. El endpoint de salud queda público.
+- Los usuarios y roles se validan contra las tablas existentes de la base de datos. Se admiten contraseñas BCrypt y se convierten a BCrypt al iniciar sesión las cuentas semilla que aún tengan contraseña en texto plano. Esta conversión actualiza el registro del usuario; no crea ni modifica tablas.
+- Se aplicaron restricciones por rol a las operaciones de usuarios, clientes, membresías, pagos, asistencia, productos, rutinas y horarios. El entrenador solo consulta clientes asignados a él y no puede modificar rutinas asignadas a clientes de otros entrenadores.
+- Se configuró CORS para la API y el servidor escucha en `127.0.0.1` por defecto, configurable mediante `SERVER_ADDRESS`. El frontend aún no envía HTTP Basic; la integración y las pruebas con la base de datos real quedan pendientes.
+
+Esta sección resume la implementación vigente. Algunas notas anteriores de este README que dicen que la autenticación no está implementada corresponden al estado previo y se conservaron sin cambios.
