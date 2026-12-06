@@ -1,6 +1,6 @@
 # Guía de pruebas manuales: de la pantalla a SQL Server
 
-Cada prueba indica **qué hacer en el sistema**, **qué debe verse en pantalla** y **qué debe aparecer en la base de datos**. Las consultas ya están escritas en `C:\Users\Ariana\Documents\INTEGRADORII-BD\PRUEBAS_ConsultasVerificacion.sql`: ábrelo en SSMS, selecciona solo el bloque con el número de la prueba y pulsa **F5**.
+Cada prueba indica **qué hacer en el sistema**, **qué debe verse en pantalla** y **qué debe aparecer en la base de datos**. Las consultas ya están escritas en `C:\Users\Ariana\Downloads\IC\ImperiumCross\bd\PRUEBAS_ConsultasVerificacion.sql`: ábrelo en SSMS, selecciona solo el bloque con el número de la prueba y pulsa **F5**.
 
 Haz las pruebas **en orden**: algunas usan datos creados en las anteriores.
 

@@ -3,7 +3,7 @@
 
   Este script NO se ha ejecutado. Es una propuesta para revisar, ajustar y ejecutar
   manualmente en SSMS. Si se cambian nombres de tablas o columnas, hay que actualizar
-  también backend/src/main/java/com/imperiumcross/backend/nutrition/JdbcNutritionRepository.java,
+  también backend/src/main/java/com/imperiumcross/api/nutrition/JdbcNutritionRepository.java,
   que concentra todo el SQL de la sección.
 
   - Las fechas se guardan en hora local de Perú (America/Lima); el backend envía

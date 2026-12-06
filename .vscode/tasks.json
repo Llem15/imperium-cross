@@ -1,0 +1,50 @@
+{
+  // Terminal → Ejecutar tarea… → "Imperium Cross: iniciar todo" abre back y front en la terminal de VS Code.
+  // La contraseña de ic_app no va aquí: el backend la toma de application.properties (no se sube a git).
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Imperium Cross: backend (8080)",
+      "type": "shell",
+      "command": ".\\gradlew.bat bootRun",
+      "options": {
+        "cwd": "${workspaceFolder}/backend",
+        "env": {
+          "DB_URL": "jdbc:sqlserver://localhost:1433;databaseName=Imperiumcross-bd;encrypt=true;trustServerCertificate=true",
+          "DB_USERNAME": "ic_app",
+          "APP_CORS_ALLOWED_ORIGINS": "http://localhost:3000"
+        }
+      },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated", "group": "imperium", "reveal": "always" },
+      "problemMatcher": {
+        "pattern": { "regexp": "^__never__$" },
+        "background": {
+          "beginsPattern": "Starting",
+          "endsPattern": "Started BackendApplication|APPLICATION FAILED TO START"
+        }
+      }
+    },
+    {
+      "label": "Imperium Cross: frontend (3000)",
+      "type": "shell",
+      "command": "npm.cmd run dev",
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated", "group": "imperium", "reveal": "always" },
+      "problemMatcher": {
+        "pattern": { "regexp": "^__never__$" },
+        "background": {
+          "beginsPattern": "next dev|Next\\.js",
+          "endsPattern": "Ready in"
+        }
+      }
+    },
+    {
+      "label": "Imperium Cross: iniciar todo",
+      "dependsOn": ["Imperium Cross: backend (8080)", "Imperium Cross: frontend (3000)"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    }
+  ]
+}

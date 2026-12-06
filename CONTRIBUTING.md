@@ -32,7 +32,7 @@ Los agentes automatizados deben contar con autorización explícita antes de cre
 
 ## Verificaciones
 
-Usar Node.js 24 y npm. Instalar con `npm ci` para respetar `package-lock.json`. Ejecutar desde la raíz:
+Usar Node.js 24 y npm. Instalar con `npm ci` para respetar `frontend/package-lock.json`. Ejecutar desde la carpeta `frontend`:
 
 ```sh
 npm run lint

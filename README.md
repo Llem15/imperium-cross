@@ -2,24 +2,38 @@
 
 Proyecto de un sistema web de gestión y seguimiento de entrenamientos destinado a un único gimnasio. Incluye una landing pública responsive, login y páginas internas de administrador, recepción, entrenador y socio basadas en el diseño de Figma.
 
+## Estructura
+
+```text
+ImperiumCross/
+├── frontend/        Next.js: pantallas, inicio de sesión y puente /api hacia el backend
+├── backend/         Spring Boot: API REST, reglas de negocio y acceso a SQL Server
+├── bd/              Scripts SQL de Imperiumcross-bd (01 a 20, revisión y pruebas)
+├── docs/            Guía de pruebas manuales y notas de arquitectura
+└── .vscode/         Tarea «Imperium Cross: iniciar todo» (backend 8080 + frontend 3000)
+```
+
+En VS Code: abrir la carpeta `ImperiumCross` y ejecutar **Terminal → Ejecutar tarea… → «Imperium Cross: iniciar todo»**.
+
 ## Stack tecnológico
 
-Versiones instaladas actualmente, registradas en `package-lock.json`:
+Versiones instaladas actualmente, registradas en `frontend/package-lock.json`:
 
-- Next.js 16.4.3 con App Router y Turbopack.
+- Next.js 16.5.0 con App Router y Turbopack.
 - React y React DOM 19.3.0.
 - TypeScript 5.9.3 con tipado estricto.
 - Tailwind CSS 4.3.3 y `@tailwindcss/turbopack` 4.3.3.
-- ESLint 9.39.5 y `eslint-config-next` 16.4.3.
+- ESLint 9 y `eslint-config-next` 16.5.0.
 - Prettier 3.9.10 y `prettier-plugin-tailwindcss` 0.8.1 para formato y orden de clases.
 - npm para gestionar dependencias.
 
 ## Instalación y desarrollo
 
 Requisitos: [Node.js 24](https://nodejs.org/en/download) y npm. En el entorno inicial se utilizan Node.js 24.18.0 y npm 12.2.0.
-Desde la raíz del proyecto, instalar las dependencias según el archivo de bloqueo:
+Desde la carpeta `frontend`, instalar las dependencias según el archivo de bloqueo:
 
 ```powershell
+cd frontend
 npm.cmd ci
 ```
 
@@ -37,6 +51,8 @@ Los comandos usan `npm.cmd` y `npx.cmd` para funcionar en PowerShell cuando la p
 
 ## Verificaciones y producción
 
+Desde `frontend`:
+
 ```powershell
 npm.cmd run format:check
 npm.cmd run lint
@@ -52,7 +68,7 @@ npm.cmd run start
 
 ## Backend
 
-El backend Java/Spring Boot está en [`backend/`](backend/README.md). Es un servicio separado del frontend y usa SQL Server. La consulta de clientes para administración y recepción ya consume la API; las demás funciones todavía usan datos de demostración.
+El backend Java/Spring Boot está en [`backend/`](backend/README.md) (paquete `com.imperiumcross.api`). Es un servicio separado del frontend y usa SQL Server; los scripts de la base están en [`bd/`](bd/).
 
 ## Diseño oficial
 
