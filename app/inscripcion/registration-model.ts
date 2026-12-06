@@ -13,18 +13,25 @@ export type Applicant = {
 };
 export type ApplicantErrors = Partial<Record<keyof Applicant, string>>;
 
+// `value` debe coincidir con dbo.Rutina.objetivo: el backend asigna la rutina activa de ese
+// objetivo y rechaza la inscripción si no existe. Son los mismos que usa Administración.
 export const trainingGoals = [
-  "Mejorar mi condición física",
-  "Ganar fuerza",
-  "Mejorar mi resistencia",
-  "Otro",
+  { value: "Adaptacion", label: "Adaptación y acondicionamiento" },
+  { value: "Perdida de peso", label: "Pérdida de peso" },
+  { value: "Ganancia muscular", label: "Ganancia muscular" },
+  { value: "Definicion", label: "Definición muscular" },
+  { value: "Fuerza", label: "Fuerza" },
 ] as const;
 
 export const paymentMethods = [
-  { id: "card", label: "Tarjeta", description: "Pago online inmediato" },
-  { id: "yape", label: "Yape", description: "Pago online inmediato" },
-  { id: "cash", label: "Efectivo", description: "Pago presencialmente" },
+  { id: "card", label: "Tarjeta", description: "Pago con tarjeta" },
+  { id: "yape", label: "Yape", description: "Pago con Yape" },
+  { id: "cash", label: "Efectivo", description: "Pendiente de confirmación presencial" },
 ] as const;
+
+export function normalizeApprovalCode(value: string) {
+  return value.replace(/\D/g, "").slice(0, 6);
+}
 
 export function validateApplicant(data: Applicant): ApplicantErrors {
   const errors: ApplicantErrors = {};
@@ -35,7 +42,7 @@ export function validateApplicant(data: Applicant): ApplicantErrors {
   const hasValidPhone = /^9\d{8}$/.test(normalizedPhone);
   const hasValidDni = /^\d{8}$/.test(data.dni);
   const hasValidPassword = /^(?=.*\p{L})(?=.*\d).{8,64}$/u.test(data.password);
-  const hasValidGoal = (trainingGoals as readonly string[]).includes(data.goal);
+  const hasValidGoal = trainingGoals.some((goal) => goal.value === data.goal);
 
   if (!data.firstName.trim()) {
     errors.firstName = "Completa este campo con tus nombres.";
@@ -68,10 +75,11 @@ export const weekdays = [
   { id: 3, short: "Mié", name: "miércoles" },
   { id: 4, short: "Jue", name: "jueves" },
   { id: 5, short: "Vie", name: "viernes" },
+  { id: 6, short: "Sáb", name: "sábado" },
 ] as const;
 
 export type Weekday = (typeof weekdays)[number]["id"];
-// Horas de inicio ("HH:MM") con cupo por día
+// Horas de inicio ("HH:MM") con cupo por día, de lunes (1) a sábado (6)
 export type WeeklyAvailability = Record<Weekday, readonly string[]>;
 // Una hora de inicio como máximo por día
 export type WeeklySchedule = Partial<Record<Weekday, string>>;

@@ -1,7 +1,6 @@
-export const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
+import { apiBaseUrl } from "@/features/api/api-base-url";
+
+export { apiBaseUrl };
 
 export type ApiProduct = {
   idProducto: number;

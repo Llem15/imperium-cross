@@ -2,6 +2,7 @@ package com.imperiumcross.backend.clients;
 
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,9 +21,15 @@ public class InscriptionController {
         this.inscriptionService = inscriptionService;
     }
 
+    /** Público: el formulario de inscripción muestra solo horarios con cupo real. */
+    @GetMapping("/opciones")
+    public InscriptionOptions options() {
+        return inscriptionService.options();
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public void register(@Valid @RequestBody InscriptionRequest request) {
-        inscriptionService.register(request);
+    public InscriptionResponse register(@Valid @RequestBody InscriptionRequest request) {
+        return inscriptionService.register(request);
     }
 }

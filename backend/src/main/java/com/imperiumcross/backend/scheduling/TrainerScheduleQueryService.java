@@ -58,10 +58,47 @@ public class TrainerScheduleQueryService {
                 .toList();
     }
 
+    private static final String[] DAY_NAMES = {"lunes", "martes", "miércoles", "jueves", "viernes", "sábado"};
+
+    /**
+     * Un turno no se puede quitar ni recortar si deja fuera horarios ya reservados con este
+     * entrenador: esas sesiones quedarían asignadas a una hora en la que ya no trabaja.
+     */
+    private void ensureReservationsStillFit(int trainerId, List<TrainerShiftRequest> shifts) {
+        record Booked(int day, java.time.LocalTime start, int count) {
+        }
+        List<Booked> booked = jdbcTemplate.query("""
+                SELECT dia_semana, hora_inicio, COUNT(*) AS reservas
+                FROM dbo.ReservaEntrenamiento
+                WHERE id_entrenador = ? AND estado = 'Activa'
+                  AND fecha_fin >= CAST(GETDATE() AS DATE)
+                GROUP BY dia_semana, hora_inicio
+                ORDER BY dia_semana, hora_inicio
+                """,
+                (rs, rowNum) -> new Booked(
+                        rs.getInt("dia_semana"),
+                        rs.getTime("hora_inicio").toLocalTime(),
+                        rs.getInt("reservas")),
+                trainerId);
+        for (Booked slot : booked) {
+            boolean covered = shifts.stream().anyMatch(shift -> shift.diaSemana() == slot.day()
+                    && TrainingReservationRules.slots(shift.horaInicio(), shift.horaFin()).contains(slot.start()));
+            if (!covered) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Hay " + slot.count() + (slot.count() == 1 ? " reserva activa" : " reservas activas")
+                                + " el " + DAY_NAMES[slot.day() - 1] + " a las " + slot.start()
+                                + " con este entrenador. Cámbialas de horario o cancélalas en Reservas"
+                                + " antes de quitar ese turno.");
+            }
+        }
+    }
+
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public void replaceSchedule(int trainerId, TrainerScheduleRequest request) {
         ensureActiveTrainer(trainerId);
         validateShifts(request.horarios());
+        ensureReservationsStillFit(trainerId, request.horarios());
 
         jdbcTemplate.update("""
                 DELETE FROM dbo.HorarioEntrenador

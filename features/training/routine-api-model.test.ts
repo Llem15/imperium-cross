@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseApiExercises, parseApiRoutines } from "./routine-api-model";
+import { parseApiExercises, parseApiRoutines, prescriptionText } from "./routine-api-model";
 
 const exercise = {
   idEjercicio: 4,
@@ -49,5 +49,19 @@ describe("API routine mapping", () => {
         },
       ]),
     ).toThrow("La respuesta de rutinas no tiene el formato esperado.");
+  });
+
+  it("accepts interval prescriptions (series × time) like the backend", () => {
+    const burpee = { ...routine.ejercicios[0], series: 3, tiempo: 60 };
+    expect(parseApiRoutines([{ ...routine, ejercicios: [burpee] }])).toHaveLength(1);
+    expect(() =>
+      parseApiRoutines([{ ...routine, ejercicios: [{ ...burpee, repeticiones: 12 }] }]),
+    ).toThrow();
+  });
+
+  it("formats every prescription type", () => {
+    expect(prescriptionText({ series: 3, repeticiones: 12, tiempo: null })).toBe("3×12");
+    expect(prescriptionText({ series: 3, repeticiones: null, tiempo: 60 })).toBe("3×60 s");
+    expect(prescriptionText({ series: null, repeticiones: null, tiempo: 45 })).toBe("45 s");
   });
 });

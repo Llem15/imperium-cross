@@ -1,17 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
+import { apiBaseUrl } from "@/features/api/api-base-url";
 
 export const STAFF_PHOTO_EVENT = "staff-photo-updated";
 
-type StaffRow = { idUsuario: number; nombres: string; apellidos: string; tieneFoto: boolean };
-
-export function useStaffPhoto(fullName: string): string | null {
+/**
+ * Foto del usuario que inició sesión (cualquier rol). El backend la busca por la sesión,
+ * así que no depende del nombre ni del permiso para listar usuarios. Devuelve null si no tiene.
+ */
+export function useStaffPhoto(): string | null {
   const [photo, setPhoto] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
@@ -23,24 +21,27 @@ export function useStaffPhoto(fullName: string): string | null {
 
   useEffect(() => {
     const controller = new AbortController();
+    let objectUrl: string | null = null;
     async function load() {
       try {
-        const response = await fetch(`${apiBaseUrl}/api/usuarios`, {
+        const response = await fetch(`${apiBaseUrl}/api/auth/me/foto`, {
           signal: controller.signal,
-          headers: { Accept: "application/json" },
+          cache: "no-store",
         });
-        if (!response.ok) return;
-        const rows: unknown = await response.json();
-        if (!Array.isArray(rows)) return;
-        const person = (rows as StaffRow[]).find(
-          (row) => `${row.nombres} ${row.apellidos}` === fullName && row.tieneFoto,
-        );
-        setPhoto(person ? `${apiBaseUrl}/api/usuarios/${person.idUsuario}/foto?v=${tick}` : null);
+        if (!response.ok || response.status === 204) {
+          setPhoto(null);
+          return;
+        }
+        objectUrl = URL.createObjectURL(await response.blob());
+        setPhoto(objectUrl);
       } catch {}
     }
     void load();
-    return () => controller.abort();
-  }, [fullName, tick]);
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [tick]);
 
   return photo;
 }

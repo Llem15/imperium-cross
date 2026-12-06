@@ -1,5 +1,6 @@
 "use client";
 
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import { useEffect, useMemo, useState } from "react";
 import { SearchField, StatusBadge } from "@/components/dashboard/dashboard-ui";
 import {
@@ -13,11 +14,6 @@ import { getApiMembershipStatus, parseApiClients } from "./client-api-model";
 import type { ApiClient } from "./client-api-model";
 import { parseApiAttendance, parseApiAttendances } from "./attendance-api-model";
 import type { ApiAttendance } from "./attendance-api-model";
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 
 function localDateValue(date = new Date()) {
   const year = date.getFullYear();

@@ -76,7 +76,7 @@ export function MealHistory({
           </Button>
         }
       >
-        Prueba con otra fecha o quita el filtro para ver todo tu historial.
+        Elige otra fecha o quita el filtro para ver todo tu historial.
       </HistoryMessage>
     );
   } else {

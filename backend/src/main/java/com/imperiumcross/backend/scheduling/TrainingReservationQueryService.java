@@ -4,7 +4,6 @@ import java.sql.Date;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -62,6 +61,16 @@ public class TrainingReservationQueryService {
                 remaining,
                 membership.changePeriodDays(),
                 availableSlots);
+    }
+
+    /**
+     * Horarios con al menos un entrenador libre en todas sus semanas entre {@code start} y {@code end}.
+     * Lo usa la inscripción pública, cuando aún no existe cliente ni membresía.
+     */
+    public List<TrainingAvailableSlot> findOpenSlots(LocalDate start, LocalDate end) {
+        List<TrainerShift> shifts = findTrainerShifts();
+        List<SessionRow> sessions = findSessions(start.minusDays(1), end, false);
+        return findAvailableSlots(0, start, end, LocalDateTime.now(), shifts, sessions, 0);
     }
 
     public List<TrainingReservationSummary> findAll() {
@@ -167,10 +176,25 @@ public class TrainingReservationQueryService {
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public TrainingReservationSummary create(TrainingReservationRequest request) {
+        return findReservation(reserve(request, false));
+    }
+
+    /**
+     * Reserva el horario si todavía tiene cupo; si no, devuelve false sin lanzar excepción, para
+     * que quien llama (la confirmación de un pago) no revierta su propia transacción.
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public boolean reserveIfAvailable(TrainingReservationRequest request) {
+        return reserve(request, true) != null;
+    }
+
+    /** Devuelve el id de la reserva creada, o null si {@code lenient} y el horario no tiene cupo. */
+    private Integer reserve(TrainingReservationRequest request, boolean lenient) {
         acquireReservationLock();
         MembershipDetails membership = requireReservableMembership(request.idMembresia());
         int activeReservations = countActiveReservations(request.idMembresia());
         if (activeReservations >= membership.weeklyHours()) {
+            if (lenient) return null;
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "La membresía ya tiene todas sus sesiones semanales reservadas.");
@@ -185,6 +209,7 @@ public class TrainingReservationQueryService {
                 now,
                 request.horaInicio());
         if (dates.isEmpty()) {
+            if (lenient) return null;
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "No quedan sesiones futuras dentro de la vigencia de la membresía.");
@@ -201,6 +226,7 @@ public class TrainingReservationQueryService {
                 sessions,
                 0);
         if (availableTrainers.isEmpty()) {
+            if (lenient) return null;
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Ese horario no está disponible para todas las semanas restantes de la membresía.");
@@ -246,7 +272,7 @@ public class TrainingReservationQueryService {
                         Date.valueOf(date),
                         request.horaInicio());
             }
-            return findReservation(reservationId);
+            return reservationId;
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -640,8 +666,16 @@ public class TrainingReservationQueryService {
         return membership.startDate().isAfter(today) ? membership.startDate() : today;
     }
 
+    /**
+     * Bloqueo exclusivo de la agenda durante la transacción. Con autoCommit=false el driver de SQL
+     * Server usa IMPLICIT_TRANSACTIONS: la transacción solo se abre al tocar una tabla, y
+     * sp_getapplock no lo hace (devolvería -999 "sin transacción activa"). Por eso primero se lee
+     * ReservaEntrenamiento, lo que abre la transacción en el mismo lote.
+     */
     private void acquireReservationLock() {
         Integer result = jdbcTemplate.queryForObject("""
+                DECLARE @open_transaction INT;
+                SELECT TOP (1) @open_transaction = id_reserva FROM dbo.ReservaEntrenamiento;
                 DECLARE @lock_result INT;
                 EXEC @lock_result = sys.sp_getapplock
                     @Resource = ?,

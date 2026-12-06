@@ -1,5 +1,7 @@
 "use client";
 
+import { responseErrorMessage } from "@/features/api/api-request";
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import { useEffect, useMemo, useState } from "react";
 import { SearchField, StatusBadge } from "@/components/dashboard/dashboard-ui";
 import {
@@ -17,13 +19,13 @@ import { addDays, membershipStatus, money, newDemoId } from "@/mocks/internal-da
 import type { Payment, PaymentMethod } from "@/mocks/internal-data";
 import { parseApiClients, parseApiPlans } from "./client-api-model";
 import type { ApiClient, ApiPlan } from "./client-api-model";
-import { parseApiMemberships } from "./membership-api-model";
+import {
+  confirmationMessage,
+  getApprovalCode,
+  parseApiMemberships,
+  shortDate,
+} from "./membership-api-model";
 import type { ApiMembership } from "./membership-api-model";
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 
 export function MembershipEditor({
   memberId,
@@ -223,7 +225,7 @@ export function MembershipManagement() {
     const normalizedQuery = query.trim().toLocaleLowerCase();
     if (!normalizedQuery) return memberships;
     return memberships.filter((membership) =>
-      `${membership.nombres} ${membership.apellidos} ${membership.nombrePlan} ${membership.estadoPago}`
+      `${membership.nombres} ${membership.apellidos} ${membership.nombrePlan} ${membership.estadoPago} ${membership.codigoOperacion}`
         .toLocaleLowerCase()
         .includes(normalizedQuery),
     );
@@ -310,7 +312,7 @@ export function MembershipManagement() {
       }),
     });
     if (!response.ok) {
-      throw new Error(`No se pudo registrar la matrícula (HTTP ${response.status}).`);
+      throw new Error(await responseErrorMessage(response, "No se pudo registrar la matrícula"));
     }
     setEditing(false);
     setMutationError("");
@@ -332,7 +334,7 @@ export function MembershipManagement() {
       },
     );
     if (!response.ok) {
-      throw new Error(`No se pudo cambiar el plan (HTTP ${response.status}).`);
+      throw new Error(await responseErrorMessage(response, "No se pudo cambiar el plan"));
     }
     setChangeTarget(null);
     setMutationError("");
@@ -353,7 +355,7 @@ export function MembershipManagement() {
         method: "POST",
       });
       if (!response.ok) {
-        throw new Error(`No se pudo cancelar la membresía (HTTP ${response.status}).`);
+        throw new Error(await responseErrorMessage(response, "No se pudo cancelar la membresía"));
       }
       setSuccess("Membresía pendiente cancelada y pago pendiente anulado.");
       setReload((current) => current + 1);
@@ -375,11 +377,13 @@ export function MembershipManagement() {
         method: "POST",
       });
       if (!response.ok) {
-        throw new Error(`No se pudo confirmar el pago (HTTP ${response.status}).`);
+        throw new Error(await responseErrorMessage(response, "No se pudo confirmar el pago"));
       }
-      setSuccess(
-        "Pago confirmado; la membresía queda activa o programada según su fecha de inicio.",
-      );
+      const result = (await response.json().catch(() => null)) as {
+        reservasCreadas?: number;
+        horariosSinCupo?: string[];
+      } | null;
+      setSuccess(confirmationMessage(result?.reservasCreadas ?? 0, result?.horariosSinCupo ?? []));
       setReload((current) => current + 1);
     } catch (cause) {
       setMutationError(cause instanceof Error ? cause.message : "No se pudo confirmar el pago.");
@@ -444,74 +448,104 @@ export function MembershipManagement() {
           }))}
           caption="Matrículas"
           columns={[
-            { label: "Cliente", render: (row) => `${row.nombres} ${row.apellidos}` },
-            { label: "Membresía", render: (row) => row.nombrePlan },
             {
-              label: "Inicio",
-              render: (row) => new Date(`${row.fechaInicio}T00:00:00`).toLocaleDateString("es-PE"),
+              label: "Cliente",
+              render: (row) => (
+                <span className="block min-w-32 font-medium">
+                  {row.nombres} {row.apellidos}
+                </span>
+              ),
             },
             {
-              label: "Vencimiento",
-              render: (row) => new Date(`${row.fechaFin}T00:00:00`).toLocaleDateString("es-PE"),
+              label: "Plan",
+              render: (row) => (
+                <span className="block whitespace-nowrap">
+                  {row.nombrePlan}
+                  <span className="block text-xs text-muted">
+                    {row.monto === null ? "—" : money(Math.round(row.monto * 100))}
+                  </span>
+                </span>
+              ),
             },
             {
-              label: "Importe",
-              render: (row) => (row.monto === null ? "—" : money(Math.round(row.monto * 100))),
+              label: "Vigencia",
+              render: (row) => (
+                <span className="block text-xs whitespace-nowrap">
+                  <span className="block">Desde {shortDate(row.fechaInicio)}</span>
+                  <span className="block text-muted">Hasta {shortDate(row.fechaFin)}</span>
+                </span>
+              ),
             },
-            { label: "Método", render: (row) => row.metodoPago ?? "—" },
             {
               label: "Pago",
-              render: (row) => row.estadoPago ?? "Sin pago registrado",
+              render: (row) => {
+                const code = getApprovalCode(row.codigoOperacion);
+                return (
+                  <span className="block whitespace-nowrap">
+                    {row.metodoPago ?? "—"} · {row.estadoPago ?? "Sin pago"}
+                    {code && <span className="block text-xs text-muted">Código {code}</span>}
+                  </span>
+                );
+              },
             },
-            { label: "Estado de membresía", render: membershipBadge },
+            { label: "Estado", render: membershipBadge },
             {
               label: "Acciones",
-              render: (row) => (
-                <div className="flex flex-wrap gap-2">
-                  {row.idPago !== null && row.estadoPago === "Pendiente" && (
-                    <Button
-                      small
-                      disabled={busyPaymentId !== null}
-                      onClick={() => {
-                        if (row.idPago !== null) void confirmPayment(row.idPago);
-                      }}
-                    >
-                      {busyPaymentId === row.idPago ? "Confirmando…" : "Confirmar pago"}
-                    </Button>
-                  )}
-                  {row.estadoMembresia !== "Cancelada" && row.estadoMembresia !== "Programada" && (
-                    <Button
-                      small
-                      variant="outline"
-                      disabled={busyMembershipId !== null || busyPaymentId !== null}
-                      onClick={() => setChangeTarget(row)}
-                    >
-                      Cambiar plan
-                    </Button>
-                  )}
-                  {row.estadoMembresia === "Pendiente" && row.estadoPago !== "Pagado" && (
-                    <Button
-                      small
-                      variant="outline"
-                      disabled={busyMembershipId !== null}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            "¿Cancelar esta membresía pendiente y anular su pago pendiente?",
-                          )
-                        ) {
-                          void cancelMembership(row.idMembresia);
-                        }
-                      }}
-                    >
-                      {busyMembershipId === row.idMembresia ? "Cancelando…" : "Cancelar"}
-                    </Button>
-                  )}
-                  {row.estadoMembresia === "Activa" && row.estadoPago === "Pagado" && (
-                    <span className="text-xs text-muted">Baja sujeta a gestión de reembolso</span>
-                  )}
-                </div>
-              ),
+              render: (row) => {
+                const canConfirm = row.idPago !== null && row.estadoPago === "Pendiente";
+                const canChange =
+                  row.estadoMembresia !== "Cancelada" && row.estadoMembresia !== "Programada";
+                const canCancel =
+                  row.estadoMembresia === "Pendiente" && row.estadoPago !== "Pagado";
+                if (!canConfirm && !canChange && !canCancel) {
+                  return <span className="text-xs text-muted">—</span>;
+                }
+                return (
+                  <div className="flex w-36 flex-col gap-1.5">
+                    {canConfirm && (
+                      <Button
+                        small
+                        className="w-full justify-center whitespace-nowrap"
+                        disabled={busyPaymentId !== null}
+                        onClick={() => {
+                          if (row.idPago !== null) void confirmPayment(row.idPago);
+                        }}
+                      >
+                        {busyPaymentId === row.idPago ? "Confirmando…" : "Confirmar pago"}
+                      </Button>
+                    )}
+                    {canChange && (
+                      <Button
+                        small
+                        variant="outline"
+                        className="w-full justify-center whitespace-nowrap"
+                        disabled={busyMembershipId !== null || busyPaymentId !== null}
+                        onClick={() => setChangeTarget(row)}
+                      >
+                        Cambiar plan
+                      </Button>
+                    )}
+                    {canCancel && (
+                      <button
+                        type="button"
+                        className="cursor-pointer text-xs text-brand-start underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                        disabled={busyMembershipId !== null}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "¿Cancelar esta membresía pendiente y anular su pago pendiente?",
+                            )
+                          ) {
+                            void cancelMembership(row.idMembresia);
+                          }
+                        }}
+                      >
+                        {busyMembershipId === row.idMembresia ? "Cancelando…" : "Cancelar"}
+                      </button>
+                    )}
+                  </div>
+                );
+              },
             },
           ]}
         />

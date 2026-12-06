@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { DemoLogin } from "@/features/access/demo-login";
+import { DatabaseLogin } from "@/features/access/database-login";
 
 export const metadata: Metadata = { title: "Acceso | Imperium Cross" };
 
 export default function LoginPage() {
-  return <DemoLogin />;
+  return <DatabaseLogin />;
 }

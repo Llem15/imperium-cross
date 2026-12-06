@@ -6,7 +6,6 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Objects;
-import java.security.SecureRandom;
 import java.util.Base64;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -20,11 +19,11 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import com.imperiumcross.backend.training.TrainingAssignmentService;
+import com.imperiumcross.backend.security.AccountPassword;
 
 @Service
 public class ClientQueryService {
 
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private static final String FIND_ALL_SQL = """
             WITH MembresiasOrdenadas AS (
@@ -154,7 +153,7 @@ public class ClientQueryService {
                     client.dni().trim(),
                     nullableVarchar(normalizePhone(client.telefono())),
                     client.correo().trim(),
-                    passwordEncoder.encode(generateUnusablePassword()),
+                    passwordEncoder.encode(AccountPassword.requireInitial(client.contrasena())),
                     roleId,
                     new SqlParameterValue(Types.VARBINARY, photo.data()),
                     new SqlParameterValue(Types.VARCHAR, photo.type()));
@@ -195,6 +194,18 @@ public class ClientQueryService {
                     client.correo().trim(),
                     clientId);
             if (updatedUsers == 0) throw notFound();
+
+            if (AccountPassword.isProvided(client.contrasena())) {
+                jdbcTemplate.update("""
+                        UPDATE u
+                        SET u.contrasena = ?
+                        FROM dbo.Usuario u
+                        INNER JOIN dbo.Cliente c ON c.id_usuario = u.id_usuario
+                        WHERE c.id_cliente = ?
+                        """,
+                        passwordEncoder.encode(client.contrasena()),
+                        clientId);
+            }
 
             if (client.foto() != null) {
                 ParsedPhoto photo = parsePhoto(client.foto());
@@ -242,9 +253,77 @@ public class ClientQueryService {
         jdbcTemplate.update(
                 "UPDATE dbo.AsignacionRutina SET estado = 0 WHERE id_cliente = ? AND estado = 1",
                 clientId);
+        // Libera la agenda: las sesiones futuras y los horarios del cliente dejan de ocupar
+        // el turno del entrenador. Las sesiones pasadas se conservan como historial.
+        jdbcTemplate.update("""
+                UPDATE dbo.SesionEntrenamiento
+                SET estado = 'Cancelada'
+                WHERE id_cliente = ? AND estado = 'Reservada'
+                  AND DATEADD(
+                        SECOND,
+                        DATEDIFF(SECOND, CONVERT(TIME, '00:00:00'), hora_inicio),
+                        CONVERT(DATETIME2, fecha_sesion)
+                      ) > SYSDATETIME()
+                """, clientId);
         jdbcTemplate.update(
-                "UPDATE dbo.AsignacionRutina SET estado = 0 WHERE id_cliente = ? AND estado = 1",
+                "UPDATE dbo.ReservaEntrenamiento SET estado = 'Cancelada' WHERE id_cliente = ? AND estado = 'Activa'",
                 clientId);
+    }
+
+    /**
+     * Borra al cliente y todo lo suyo (usuario, membresías sin pagar, horarios, sesiones,
+     * asistencias, rutina, notas y registros de nutrición). Solo si nunca pagó ni compró: si
+     * tiene pagos o ventas, borrarlo cambiaría los ingresos ya registrados, así que se rechaza
+     * y únicamente se puede desactivar.
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public void delete(int clientId) {
+        List<Integer> userIds = jdbcTemplate.query(
+                "SELECT id_usuario FROM dbo.Cliente WITH (UPDLOCK, HOLDLOCK) WHERE id_cliente = ?",
+                (rs, rowNum) -> rs.getInt("id_usuario"),
+                clientId);
+        if (userIds.isEmpty()) throw notFound();
+        int userId = userIds.get(0);
+
+        Integer paidRecords = jdbcTemplate.queryForObject("""
+                SELECT (SELECT COUNT(*)
+                        FROM dbo.Pago p
+                        INNER JOIN dbo.Membresia m ON m.id_membresia = p.id_membresia
+                        WHERE m.id_cliente = ? AND p.estado_pago = 'Pagado')
+                     + (SELECT COUNT(*) FROM dbo.Venta WHERE id_cliente = ?)
+                """, Integer.class, clientId, clientId);
+        if (paidRecords != null && paidRecords > 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "No se puede eliminar: este cliente tiene pagos o compras registradas y borrarlo "
+                            + "cambiaría los ingresos. Puedes desactivarlo.");
+        }
+
+        jdbcTemplate.update("""
+                DELETE i FROM dbo.IngredienteComida i
+                INNER JOIN dbo.RegistroComida r ON r.id_registro_comida = i.id_registro_comida
+                WHERE r.id_cliente = ?
+                """, clientId);
+        jdbcTemplate.update("DELETE FROM dbo.RegistroComida WHERE id_cliente = ?", clientId);
+        jdbcTemplate.update("DELETE FROM dbo.SesionEntrenamiento WHERE id_cliente = ?", clientId);
+        jdbcTemplate.update("DELETE FROM dbo.ReservaEntrenamiento WHERE id_cliente = ?", clientId);
+        jdbcTemplate.update("""
+                DELETE h FROM dbo.HorarioPendiente h
+                INNER JOIN dbo.Membresia m ON m.id_membresia = h.id_membresia
+                WHERE m.id_cliente = ?
+                """, clientId);
+        jdbcTemplate.update("""
+                DELETE p FROM dbo.Pago p
+                INNER JOIN dbo.Membresia m ON m.id_membresia = p.id_membresia
+                WHERE m.id_cliente = ?
+                """, clientId);
+        jdbcTemplate.update("DELETE FROM dbo.Membresia WHERE id_cliente = ?", clientId);
+        jdbcTemplate.update("DELETE FROM dbo.Asistencia WHERE id_cliente = ?", clientId);
+        jdbcTemplate.update("DELETE FROM dbo.AsignacionRutina WHERE id_cliente = ?", clientId);
+        jdbcTemplate.update("DELETE FROM dbo.NotaSeguimiento WHERE id_cliente = ?", clientId);
+        jdbcTemplate.update("DELETE FROM dbo.Cliente WHERE id_cliente = ?", clientId);
+        jdbcTemplate.update("DELETE FROM dbo.RecuperacionContrasena WHERE id_usuario = ?", userId);
+        jdbcTemplate.update("DELETE FROM dbo.Usuario WHERE id_usuario = ?", userId);
     }
 
     private static final java.util.Set<String> ALLOWED_PHOTO_TYPES =
@@ -308,12 +387,6 @@ public class ClientQueryService {
 
     private static SqlParameterValue nullableDate(Date value) {
         return new SqlParameterValue(Types.DATE, value);
-    }
-
-    private static String generateUnusablePassword() {
-        byte[] randomSecret = new byte[32];
-        SECURE_RANDOM.nextBytes(randomSecret);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(randomSecret);
     }
 
     private static Date parseBirthDate(String date) {

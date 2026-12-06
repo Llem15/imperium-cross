@@ -1,6 +1,5 @@
 package com.imperiumcross.backend.users;
 
-import java.security.SecureRandom;
 import java.sql.Types;
 import java.util.Base64;
 import java.util.List;
@@ -14,11 +13,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.imperiumcross.backend.security.AccountPassword;
 
 @Service
 public class UserQueryService {
 
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final Set<String> ALLOWED_PHOTO_TYPES =
             Set.of("image/png", "image/jpeg", "image/webp", "image/gif");
     private static final int MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -85,7 +84,7 @@ public class UserQueryService {
                     user.dni().trim(),
                     new SqlParameterValue(Types.VARCHAR, normalizePhone(user.telefono())),
                     user.correo().trim(),
-                    passwordEncoder.encode(generateUnusablePassword()),
+                    passwordEncoder.encode(AccountPassword.requireInitial(user.contrasena())),
                     user.idRol(),
                     user.activo(),
                     new SqlParameterValue(Types.VARBINARY, photo.data()),
@@ -98,6 +97,11 @@ public class UserQueryService {
 
     @Transactional
     public void update(int userId, UserRequest user) {
+        Integer trainerRole = jdbcTemplate.queryForObject(
+                "SELECT id_rol FROM dbo.Rol WHERE nombre_rol = 'Entrenador'", Integer.class);
+        if (!user.activo() || trainerRole == null || user.idRol() != trainerRole) {
+            ensureNoUpcomingSessions(userId);
+        }
         try {
             int updated = jdbcTemplate.update("""
                     UPDATE dbo.Usuario
@@ -115,6 +119,13 @@ public class UserQueryService {
                     userId);
             if (updated == 0) throw notFound();
 
+            if (AccountPassword.isProvided(user.contrasena())) {
+                jdbcTemplate.update(
+                        "UPDATE dbo.Usuario SET contrasena = ? WHERE id_usuario = ?",
+                        passwordEncoder.encode(user.contrasena()),
+                        userId);
+            }
+
             if (user.foto() != null) {
                 ParsedPhoto photo = parsePhoto(user.foto());
                 jdbcTemplate.update(
@@ -129,8 +140,27 @@ public class UserQueryService {
         }
     }
 
+    /**
+     * Un entrenador con sesiones reservadas no puede desactivarse ni cambiar de rol: esas sesiones
+     * quedarían a cargo de alguien que ya no atiende. Primero se reasignan o cancelan en Reservas.
+     */
+    private void ensureNoUpcomingSessions(int userId) {
+        Integer sessions = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM dbo.SesionEntrenamiento
+                WHERE id_entrenador = ? AND estado = 'Reservada'
+                  AND fecha_sesion >= CAST(GETDATE() AS DATE)
+                """, Integer.class, userId);
+        if (sessions != null && sessions > 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Este entrenador tiene " + sessions + " sesiones reservadas por delante. "
+                            + "Cámbialas de horario o cancélalas en Reservas antes de desactivarlo o cambiar su rol.");
+        }
+    }
+
     @Transactional
     public void deactivate(int userId) {
+        ensureNoUpcomingSessions(userId);
         int updated = jdbcTemplate.update(
                 "UPDATE dbo.Usuario SET estado = 0 WHERE id_usuario = ? AND id_rol IN "
                         + STAFF_ROLES,
@@ -177,12 +207,6 @@ public class UserQueryService {
 
     private static String normalizePhone(String phone) {
         return phone == null || phone.isBlank() ? null : phone.trim();
-    }
-
-    private static String generateUnusablePassword() {
-        byte[] randomSecret = new byte[32];
-        SECURE_RANDOM.nextBytes(randomSecret);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(randomSecret);
     }
 
     private static ResponseStatusException notFound() {

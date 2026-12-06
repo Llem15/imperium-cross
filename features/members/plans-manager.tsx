@@ -1,5 +1,6 @@
 "use client";
 
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "@/components/dashboard/dashboard-ui";
 import {
@@ -13,11 +14,6 @@ import {
 import { money } from "@/mocks/internal-data";
 import type { ApiPlan } from "./client-api-model";
 import { parseApiPlans } from "./client-api-model";
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 
 function responseMessage(payload: unknown, fallback: string) {
   if (typeof payload === "object" && payload !== null) {

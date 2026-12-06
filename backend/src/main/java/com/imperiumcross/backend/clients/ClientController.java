@@ -63,4 +63,11 @@ public class ClientController {
     public void deactivate(@PathVariable @Positive int id) {
         clientQueryService.deactivate(id);
     }
+
+    /** Eliminación definitiva: solo para clientes sin pagos ni compras (si no, 409). */
+    @DeleteMapping("/{id}/definitivo")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable @Positive int id) {
+        clientQueryService.delete(id);
+    }
 }

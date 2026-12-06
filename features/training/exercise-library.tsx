@@ -1,5 +1,6 @@
 "use client";
 
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import Image from "next/image";
 import { useEffect, useId, useMemo, useState } from "react";
 import { SearchField } from "@/components/dashboard/dashboard-ui";
@@ -17,11 +18,6 @@ import { LevelBadge } from "./member-routine";
 import { parseApiExercises } from "./routine-api-model";
 import type { ApiExercise } from "./routine-api-model";
 import type { FormField } from "@/components/dashboard/management-ui";
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 
 function responseMessage(payload: unknown, fallback: string) {
   if (typeof payload === "object" && payload !== null) {

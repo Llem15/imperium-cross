@@ -7,6 +7,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import com.imperiumcross.backend.security.AccountPassword;
+
 public record UserRequest(
         @NotBlank @Size(max = 30) @Pattern(regexp = "^[\\p{L}]+( [\\p{L}]+)*$") String nombres,
         @NotBlank @Size(max = 30) @Pattern(regexp = "^[\\p{L}]+( [\\p{L}]+)*$") String apellidos,
@@ -15,5 +17,6 @@ public record UserRequest(
         @NotBlank @Email @Size(max = 50) String correo,
         @Min(1) @Max(3) int idRol,
         boolean activo,
-        @Size(max = 8000000) String foto) {
+        @Size(max = 8000000) String foto,
+        @Pattern(regexp = AccountPassword.PATTERN, message = AccountPassword.MESSAGE) String contrasena) {
 }

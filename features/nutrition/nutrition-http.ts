@@ -1,24 +1,11 @@
 // CÓDIGO DE SECCIÓN NUTRICIONAL
 // IMPLEMENTACIÓN REAL CON fetch CONTRA /api/nutricion (MODO NEXT_PUBLIC_NUTRITION_SOURCE=api).
 import type { DailyGoals, Meal, MealAnalysis } from "./nutrition-types";
+import { apiBaseUrl } from "@/features/api/api-base-url";
 
 /** "api" usa el backend; cualquier otro valor (o ninguno) usa los datos simulados. */
 export const nutritionSource: "mock" | "api" =
   process.env.NEXT_PUBLIC_NUTRITION_SOURCE === "api" ? "api" : "mock";
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
-
-/**
- * Headers de autenticación para la API. Por ahora vacío: el frontend todavía usa un login de
- * demostración y no envía HTTP Basic (ver backend/README.md). Se completará al integrar el login
- * real; todas las llamadas de esta sección ya pasan por aquí.
- */
-export function authHeaders(): Record<string, string> {
-  return {};
-}
 
 /** Error HTTP con el código de estado y el mensaje del backend, si lo envió. */
 export class NutritionApiError extends Error {
@@ -34,7 +21,7 @@ export class NutritionApiError extends Error {
 async function request(path: string, init: RequestInit = {}) {
   const response = await fetch(`${apiBaseUrl}${path}`, {
     ...init,
-    headers: { Accept: "application/json", ...authHeaders(), ...init.headers },
+    headers: { Accept: "application/json", ...init.headers },
   });
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
@@ -86,7 +73,7 @@ export async function deleteMealRequest(mealId: string): Promise<void> {
  * pide con fetch y se muestra con URL.createObjectURL.
  */
 export async function fetchMealImage(imageUrl: string, signal?: AbortSignal): Promise<Blob> {
-  const response = await fetch(absoluteImageUrl(imageUrl), { headers: authHeaders(), signal });
+  const response = await fetch(absoluteImageUrl(imageUrl), { signal });
   if (!response.ok) throw new NutritionApiError(response.status, "No se pudo cargar la foto.");
   return response.blob();
 }

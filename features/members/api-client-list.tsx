@@ -1,5 +1,7 @@
 "use client";
 
+import { responseErrorMessage } from "@/features/api/api-request";
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import Image from "next/image";
 import { useEffect, useId, useMemo, useState } from "react";
 import { PhotoPicker } from "@/components/dashboard/photo-picker";
@@ -11,6 +13,7 @@ import {
   ManagementPanel,
   Notice,
   RecordForm,
+  accountPasswordField,
   RowAction,
 } from "@/components/dashboard/management-ui";
 import type { FormField, FormValues } from "@/components/dashboard/management-ui";
@@ -18,11 +21,6 @@ import { SearchField, StatusBadge } from "@/components/dashboard/dashboard-ui";
 import { getApiMembershipStatus, parseApiClients } from "./client-api-model";
 import type { ApiClient } from "./client-api-model";
 import { demoProfiles } from "@/mocks/dashboard";
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 
 function demoAvatarFor(client: ApiClient) {
   return demoProfiles.find((profile) => profile.name === `${client.nombres} ${client.apellidos}`)
@@ -150,6 +148,7 @@ export function ApiClientList({ mode }: { mode: "admin" | "reception" }) {
       fechaNacimiento: currentClient?.fechaNacimiento ?? null,
       objetivo: values.objetivo,
       foto: photoChanged ? photo : undefined,
+      contrasena: values.contrasena || null,
     };
     const response = await fetch(
       creating ? `${apiBaseUrl}/api/clientes` : `${apiBaseUrl}/api/clientes/${clientId}`,
@@ -188,23 +187,24 @@ export function ApiClientList({ mode }: { mode: "admin" | "reception" }) {
 
   const viewingStatus = viewing ? getApiMembershipStatus(viewing) : null;
 
-  async function deactivateClient() {
+  /** Desactiva (conserva el historial) o elimina definitivamente (solo si nunca pagó). */
+  async function removeClient(permanent: boolean) {
     if (!deactivating) return;
+    const action = permanent ? "eliminar" : "desactivar";
     setMutationLoading(true);
     setMutationError("");
     try {
-      const response = await fetch(`${apiBaseUrl}/api/clientes/${deactivating.idCliente}`, {
-        method: "DELETE",
-      });
+      const response = await fetch(
+        `${apiBaseUrl}/api/clientes/${deactivating.idCliente}${permanent ? "/definitivo" : ""}`,
+        { method: "DELETE" },
+      );
       if (!response.ok) {
-        throw new Error(`No se pudo desactivar el cliente (HTTP ${response.status}).`);
+        throw new Error(await responseErrorMessage(response, `No se pudo ${action} el cliente`));
       }
       setDeactivating(null);
       setReload((current) => current + 1);
     } catch (cause) {
-      setMutationError(
-        cause instanceof Error ? cause.message : "No se pudo desactivar el cliente.",
-      );
+      setMutationError(cause instanceof Error ? cause.message : `No se pudo ${action} el cliente.`);
     } finally {
       setMutationLoading(false);
     }
@@ -328,10 +328,10 @@ export function ApiClientList({ mode }: { mode: "admin" | "reception" }) {
                         setEditing(client);
                       }}
                     />
-                    {mode === "admin" && client.estadoCliente && client.estadoUsuario && (
+                    {mode === "admin" && (
                       <RowAction
                         kind="delete"
-                        label={`Desactivar a ${client.nombres} ${client.apellidos}`}
+                        label={`Eliminar o desactivar a ${client.nombres} ${client.apellidos}`}
                         onClick={() => {
                           setMutationError("");
                           setDeactivating(client);
@@ -360,7 +360,7 @@ export function ApiClientList({ mode }: { mode: "admin" | "reception" }) {
           compact
           hideCancel
           submitLabel={editing === "new" ? "Agregar" : "Guardar"}
-          fields={fields}
+          fields={[...fields, accountPasswordField(editing === "new")]}
           initialValues={
             editing === "new"
               ? {}
@@ -454,12 +454,20 @@ export function ApiClientList({ mode }: { mode: "admin" | "reception" }) {
       )}
       {deactivating && (
         <Details
-          title={`Desactivar ${deactivating.nombres} ${deactivating.apellidos}`}
+          title={`Eliminar a ${deactivating.nombres} ${deactivating.apellidos}`}
           onClose={() => !mutationLoading && setDeactivating(null)}
         >
           <p className="text-sm text-muted">
-            Se marcará como inactivo. No se eliminarán sus pagos ni membresías.
+            <strong className="text-ink">Eliminar</strong> borra al cliente y todo su historial
+            (usuario, horarios, sesiones, asistencias y rutina). Solo es posible si nunca pagó ni
+            compró nada; no se puede deshacer.
           </p>
+          {deactivating.estadoCliente && deactivating.estadoUsuario && (
+            <p className="mt-3 text-sm text-muted">
+              <strong className="text-ink">Desactivar</strong> le quita el acceso y libera sus
+              horarios, pero conserva sus pagos y membresías.
+            </p>
+          )}
           {mutationError && (
             <p role="alert" className="mt-4 text-sm text-brand-start">
               {mutationError}
@@ -473,8 +481,21 @@ export function ApiClientList({ mode }: { mode: "admin" | "reception" }) {
             >
               Cancelar
             </Button>
-            <Button variant="danger" disabled={mutationLoading} onClick={deactivateClient}>
-              {mutationLoading ? "Desactivando…" : "Desactivar"}
+            {deactivating.estadoCliente && deactivating.estadoUsuario && (
+              <Button
+                variant="outline"
+                disabled={mutationLoading}
+                onClick={() => void removeClient(false)}
+              >
+                Desactivar
+              </Button>
+            )}
+            <Button
+              variant="danger"
+              disabled={mutationLoading}
+              onClick={() => void removeClient(true)}
+            >
+              {mutationLoading ? "Procesando…" : "Eliminar"}
             </Button>
           </div>
         </Details>

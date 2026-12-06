@@ -8,6 +8,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+
+import com.imperiumcross.backend.security.DatabaseUserPrincipal;
 
 @RestController
 @RequestMapping("/api/ventas")
@@ -22,7 +25,9 @@ public class SaleController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public SaleReceipt create(@Valid @RequestBody SaleRequest request) {
-        return saleService.create(request);
+    public SaleReceipt create(
+            @Valid @RequestBody SaleRequest request,
+            @AuthenticationPrincipal DatabaseUserPrincipal seller) {
+        return saleService.create(request, seller.userId());
     }
 }

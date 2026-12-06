@@ -13,6 +13,7 @@ public final class DatabaseUserPrincipal implements UserDetails {
     private final String passwordHash;
     private final String role;
     private final boolean enabled;
+    private final String fullName;
 
     public DatabaseUserPrincipal(
             int userId,
@@ -20,11 +21,27 @@ public final class DatabaseUserPrincipal implements UserDetails {
             String passwordHash,
             String role,
             boolean enabled) {
+        this(userId, email, passwordHash, role, enabled, null);
+    }
+
+    public DatabaseUserPrincipal(
+            int userId,
+            String email,
+            String passwordHash,
+            String role,
+            boolean enabled,
+            String fullName) {
         this.userId = userId;
         this.email = email;
         this.passwordHash = passwordHash;
         this.role = role;
         this.enabled = enabled;
+        this.fullName = fullName;
+    }
+
+    /** "Nombres Apellidos" de dbo.Usuario; null si no se cargó. */
+    public String fullName() {
+        return fullName;
     }
 
     public int userId() {
@@ -36,7 +53,7 @@ public final class DatabaseUserPrincipal implements UserDetails {
     }
 
     public DatabaseUserPrincipal withPassword(String encodedPassword) {
-        return new DatabaseUserPrincipal(userId, email, encodedPassword, role, enabled);
+        return new DatabaseUserPrincipal(userId, email, encodedPassword, role, enabled, fullName);
     }
 
     @Override

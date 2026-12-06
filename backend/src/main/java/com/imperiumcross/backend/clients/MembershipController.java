@@ -51,9 +51,9 @@ public class MembershipController {
         membershipQueryService.cancel(id);
     }
 
+    /** Devuelve cuántos horarios pendientes se reservaron y cuáles ya no tenían cupo. */
     @PostMapping("/pagos/{id}/confirmar")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void confirmPayment(@PathVariable @Positive int id) {
-        membershipQueryService.confirmPayment(id);
+    public PaymentConfirmation confirmPayment(@PathVariable @Positive int id) {
+        return membershipQueryService.confirmPayment(id);
     }
 }

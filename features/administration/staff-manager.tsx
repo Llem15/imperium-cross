@@ -1,5 +1,7 @@
 "use client";
 
+import { responseErrorMessage } from "@/features/api/api-request";
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import Image from "next/image";
 import { useEffect, useId, useMemo, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
@@ -14,14 +16,10 @@ import {
   ManagementPanel,
   Notice,
   RecordForm,
+  accountPasswordField,
   RowAction,
 } from "@/components/dashboard/management-ui";
 import type { FormField, FormValues } from "@/components/dashboard/management-ui";
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 
 type ApiStaff = {
   idUsuario: number;
@@ -167,7 +165,13 @@ export function StaffManager() {
           headers: { Accept: "application/json" },
         });
         if (!response.ok) {
-          throw new Error(`No se pudieron cargar los usuarios (HTTP ${response.status}).`);
+          const message =
+            response.status === 401
+              ? "Tu sesión expiró. Vuelve a iniciar sesión."
+              : response.status === 403
+                ? "Solo una cuenta Administrador puede consultar los usuarios."
+                : `No se pudieron cargar los usuarios (HTTP ${response.status}).`;
+          throw new Error(message);
         }
         const body: unknown = await response.json();
         if (!Array.isArray(body)) throw new Error("Respuesta inesperada del servidor.");
@@ -210,6 +214,7 @@ export function StaffManager() {
           idRol: Number(values.rol),
           activo: values.estado === "true",
           foto: photoChanged ? photo : undefined,
+          contrasena: values.contrasena || null,
         }),
       },
     );
@@ -232,7 +237,7 @@ export function StaffManager() {
         method: "DELETE",
       });
       if (!response.ok) {
-        throw new Error(`No se pudo desactivar al usuario (HTTP ${response.status}).`);
+        throw new Error(await responseErrorMessage(response, "No se pudo desactivar al usuario"));
       }
       setDeactivating(null);
       setReload((value) => value + 1);
@@ -346,7 +351,7 @@ export function StaffManager() {
           compact
           hideCancel
           submitLabel={editing === "new" ? "Agregar" : "Guardar"}
-          fields={fields}
+          fields={[...fields, accountPasswordField(editing === "new")]}
           initialValues={
             editing === "new"
               ? { estado: "true" }

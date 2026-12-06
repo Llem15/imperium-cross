@@ -1,5 +1,6 @@
 "use client";
 
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, ManagementPanel } from "@/components/dashboard/management-ui";
 import {
@@ -8,10 +9,6 @@ import {
   type TrainerShift,
 } from "./trainer-schedule-model";
 
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 
 function errorMessage(payload: unknown, fallback: string) {

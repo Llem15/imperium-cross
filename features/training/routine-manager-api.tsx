@@ -1,5 +1,6 @@
 "use client";
 
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SearchField, StatusBadge } from "@/components/dashboard/dashboard-ui";
 import {
@@ -9,13 +10,11 @@ import {
   ManagementPanel,
   RowAction,
 } from "@/components/dashboard/management-ui";
-import { parseApiExercises, parseApiRoutines } from "./routine-api-model";
+import { parseApiExercises, parseApiRoutines, prescriptionText } from "./routine-api-model";
+
+type PrescriptionType = "repetitions" | "intervals" | "time";
 import type { ApiExercise, ApiRoutine, ApiRoutineExercise } from "./routine-api-model";
 
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 const objectives = [
   { value: "Adaptacion", label: "Adaptación" },
   { value: "Perdida de peso", label: "Pérdida de peso" },
@@ -59,7 +58,9 @@ function RoutineEditor({
     routine?.ejercicios.map((item) => ({ ...item, draftId: `detail-${item.idDetalle}` })) ?? [],
   );
   const [exerciseId, setExerciseId] = useState("");
-  const [prescriptionType, setPrescriptionType] = useState<"repetitions" | "time">("repetitions");
+  const [prescriptionType, setPrescriptionType] = useState<PrescriptionType>("repetitions");
+  const usesSets = prescriptionType !== "time";
+  const usesTime = prescriptionType !== "repetitions";
   const [sets, setSets] = useState("3");
   const [repetitions, setRepetitions] = useState("12");
   const [time, setTime] = useState("30");
@@ -79,15 +80,12 @@ function RoutineEditor({
       !Number.isInteger(parsedRest) ||
       parsedRest < 0 ||
       parsedRest > 32767 ||
+      (usesSets && (!Number.isInteger(parsedSets) || parsedSets < 1 || parsedSets > 255)) ||
       (prescriptionType === "repetitions" &&
-        (!Number.isInteger(parsedSets) ||
-          parsedSets < 1 ||
-          parsedSets > 255 ||
-          !Number.isInteger(parsedRepetitions) ||
+        (!Number.isInteger(parsedRepetitions) ||
           parsedRepetitions < 1 ||
           parsedRepetitions > 32767)) ||
-      (prescriptionType === "time" &&
-        (!Number.isInteger(parsedTime) || parsedTime < 1 || parsedTime > 32767))
+      (usesTime && (!Number.isInteger(parsedTime) || parsedTime < 1 || parsedTime > 32767))
     ) {
       setError("Ingresa valores enteros dentro de los límites permitidos.");
       return;
@@ -108,9 +106,9 @@ function RoutineEditor({
         idDetalle: 0,
         idEjercicio: selectedExercise.idEjercicio,
         nombreEjercicio: selectedExercise.nombreEjercicio,
-        series: prescriptionType === "repetitions" ? parsedSets : null,
+        series: usesSets ? parsedSets : null,
         repeticiones: prescriptionType === "repetitions" ? parsedRepetitions : null,
-        tiempo: prescriptionType === "time" ? parsedTime : null,
+        tiempo: usesTime ? parsedTime : null,
         descanso: parsedRest,
       },
     ]);
@@ -237,17 +235,16 @@ function RoutineEditor({
             Tipo de indicación
             <select
               value={prescriptionType}
-              onChange={(event) =>
-                setPrescriptionType(event.target.value as "repetitions" | "time")
-              }
+              onChange={(event) => setPrescriptionType(event.target.value as PrescriptionType)}
               className="mt-2 min-h-10 w-full rounded-control border border-muted px-2"
             >
               <option value="repetitions">Series y repeticiones</option>
+              <option value="intervals">Series por tiempo</option>
               <option value="time">Duración en segundos</option>
             </select>
           </label>
-          {prescriptionType === "repetitions" ? (
-            <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3">
+            {usesSets && (
               <label className="text-sm">
                 Series
                 <input
@@ -260,6 +257,8 @@ function RoutineEditor({
                   className="mt-2 min-h-10 w-full rounded-control border border-muted px-2"
                 />
               </label>
+            )}
+            {prescriptionType === "repetitions" && (
               <label className="text-sm">
                 Repeticiones
                 <input
@@ -272,21 +271,22 @@ function RoutineEditor({
                   className="mt-2 min-h-10 w-full rounded-control border border-muted px-2"
                 />
               </label>
-            </div>
-          ) : (
-            <label className="block text-sm">
-              Duración (segundos)
-              <input
-                type="number"
-                min={1}
-                max={32767}
-                step={1}
-                value={time}
-                onChange={(event) => setTime(event.target.value)}
-                className="mt-2 min-h-10 w-full rounded-control border border-muted px-2"
-              />
-            </label>
-          )}
+            )}
+            {usesTime && (
+              <label className={`text-sm ${usesSets ? "" : "col-span-2"}`}>
+                Duración (segundos)
+                <input
+                  type="number"
+                  min={1}
+                  max={32767}
+                  step={1}
+                  value={time}
+                  onChange={(event) => setTime(event.target.value)}
+                  className="mt-2 min-h-10 w-full rounded-control border border-muted px-2"
+                />
+              </label>
+            )}
+          </div>
           <label className="block text-sm">
             Descanso (segundos)
             <input
@@ -307,9 +307,7 @@ function RoutineEditor({
           {details.map((item) => (
             <li key={item.draftId} className="flex items-center justify-between gap-2">
               <span>
-                {item.nombreEjercicio} ·{" "}
-                {item.tiempo !== null ? `${item.tiempo} s` : `${item.series}×${item.repeticiones}`}{" "}
-                · descanso {item.descanso} s
+                {item.nombreEjercicio} · {prescriptionText(item)} · descanso {item.descanso} s
               </span>
               <button
                 type="button"
@@ -434,7 +432,7 @@ export function RoutineManagerApi() {
     <>
       <ManagementPanel
         title="Rutinas"
-        subtitle="Rutinas SQL asociadas al objetivo elegido por el cliente"
+        subtitle="Rutinas asociadas al objetivo elegido por cada cliente"
         actions={
           <>
             <SearchField value={query} onChange={setQuery} label="Buscar rutina u objetivo" />
@@ -536,9 +534,7 @@ export function RoutineManagerApi() {
           <ol className="list-inside list-decimal space-y-3 text-sm">
             {viewing.ejercicios.map((item) => (
               <li key={item.idDetalle}>
-                {item.nombreEjercicio} ·{" "}
-                {item.tiempo !== null ? `${item.tiempo} s` : `${item.series}×${item.repeticiones}`}{" "}
-                · descanso {item.descanso} s
+                {item.nombreEjercicio} · {prescriptionText(item)} · descanso {item.descanso} s
               </li>
             ))}
           </ol>

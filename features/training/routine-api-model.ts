@@ -53,15 +53,15 @@ function isApiRoutineExercise(value: unknown): value is ApiRoutineExercise {
   const exercise = value as Record<string, unknown>;
   const nullablePositiveInteger = (item: unknown) =>
     item === null || (typeof item === "number" && Number.isInteger(item) && item > 0);
+  const positiveTime =
+    typeof exercise.tiempo === "number" && Number.isInteger(exercise.tiempo) && exercise.tiempo > 0;
+  // Igual que el backend: series × repeticiones, series × tiempo o solo tiempo.
   const hasRepetitions =
     nullablePositiveInteger(exercise.series) &&
     nullablePositiveInteger(exercise.repeticiones) &&
     ((exercise.series !== null && exercise.repeticiones !== null && exercise.tiempo === null) ||
-      (exercise.series === null &&
-        exercise.repeticiones === null &&
-        typeof exercise.tiempo === "number" &&
-        Number.isInteger(exercise.tiempo) &&
-        exercise.tiempo > 0));
+      (exercise.series !== null && exercise.repeticiones === null && positiveTime) ||
+      (exercise.series === null && exercise.repeticiones === null && positiveTime));
   return (
     Number.isInteger(exercise.idDetalle) &&
     Number.isInteger(exercise.idEjercicio) &&
@@ -90,6 +90,17 @@ function isApiRoutine(value: unknown): value is ApiRoutine {
     Array.isArray(routine.clientesAsignados) &&
     routine.clientesAsignados.every((client) => typeof client === "string")
   );
+}
+
+/** "3×12", "3×60 s" o "45 s", según cómo se prescribió el ejercicio. */
+export function prescriptionText(item: {
+  series: number | null;
+  repeticiones: number | null;
+  tiempo: number | null;
+}) {
+  if (item.tiempo !== null)
+    return item.series ? `${item.series}×${item.tiempo} s` : `${item.tiempo} s`;
+  return `${item.series}×${item.repeticiones}`;
 }
 
 export function parseApiExercises(value: unknown): ApiExercise[] {

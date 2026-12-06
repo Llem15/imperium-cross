@@ -1,5 +1,6 @@
 "use client";
 
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SearchField, StatusBadge } from "@/components/dashboard/dashboard-ui";
@@ -17,10 +18,6 @@ import { money } from "@/mocks/internal-data";
 import { parseApiProducts } from "./product-api-model";
 import type { ApiProduct } from "./product-api-model";
 
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 const categories = ["Suplemento", "Accesorio", "Ropa", "Snack"];
 
 function responseMessage(payload: unknown, fallback: string) {

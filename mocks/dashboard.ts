@@ -80,14 +80,6 @@ export const demoProfiles: readonly DemoProfile[] = [
   },
 ];
 
-export const demoPassword = "Imperium-demo";
-export const demoAccounts = [
-  { username: "lin.admin", email: "lin@admin.com", role: "admin" },
-  { username: "milagros.recepcion", email: "milagros@recepcion.com", role: "reception" },
-  { username: "pedro.entrenador", email: "pedro@entrenador.com", role: "trainer" },
-  { username: "melani.cliente", email: "melani@gmail.com", role: "member" },
-] as const;
-
 export const demoDate = "2026-12-07";
 export const demoTrainerId = "trainer-pedro";
 export const demoMemberId = "member-melani";

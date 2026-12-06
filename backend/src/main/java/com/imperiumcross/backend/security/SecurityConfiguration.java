@@ -1,5 +1,6 @@
 package com.imperiumcross.backend.security;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -45,8 +46,22 @@ public class SecurityConfiguration {
                 .logout(AbstractHttpConfigurer::disable)
                 .authenticationProvider(databaseAuthenticationProvider)
                 .authorizeHttpRequests(authorize -> authorize
+                        // Los reenvíos internos a /error deben conservar su estado real (400, 409,
+                        // 500...). Sin esto, denyAll() los convierte en 401 y oculta la causa.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/me/foto").authenticated()
+                        .requestMatchers("/api/socio/**").hasRole("MEMBER")
+                        .requestMatchers("/api/entrenador/**").hasRole("TRAINER")
+                        .requestMatchers(HttpMethod.POST, "/api/ventas").hasAnyRole("ADMIN", "RECEPTION")
+                        .requestMatchers(HttpMethod.GET, "/api/productos/*/imagen", "/api/ejercicios/*/imagen")
+                        .hasAnyRole("ADMIN", "RECEPTION", "TRAINER", "MEMBER")
+                        .requestMatchers(HttpMethod.POST, "/api/ejercicios").hasAnyRole("ADMIN", "TRAINER")
+                        .requestMatchers(HttpMethod.GET, "/api/resumen").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/inscripciones").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/inscripciones/opciones").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/recuperacion/solicitar", "/api/auth/recuperacion/restablecer").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/ejercicios")
                         .hasAnyRole("ADMIN", "RECEPTION", "TRAINER", "MEMBER")
                         .requestMatchers(HttpMethod.GET, "/api/planes", "/api/productos")
@@ -65,6 +80,8 @@ public class SecurityConfiguration {
                         .hasAnyRole("ADMIN", "RECEPTION")
                         .requestMatchers("/api/asistencias", "/api/asistencias/**")
                         .hasAnyRole("ADMIN", "RECEPTION")
+                        .requestMatchers("/api/usuarios", "/api/usuarios/**")
+                        .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/rutinas")
                         .hasAnyRole("ADMIN", "TRAINER")
                         .requestMatchers("/api/rutinas", "/api/rutinas/**")

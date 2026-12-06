@@ -31,7 +31,8 @@ public class SaleService {
     }
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
-    public SaleReceipt create(SaleRequest request) {
+    /** Registra la venta a nombre del usuario autenticado (recepción o administración). */
+    public SaleReceipt create(SaleRequest request, int sellerUserId) {
         try {
             Map<Integer, Integer> quantities = new LinkedHashMap<>();
             for (SaleRequest.Line line : request.lineas()) {
@@ -63,19 +64,6 @@ public class SaleService {
             }
             total = total.setScale(2, RoundingMode.HALF_UP);
 
-            List<Integer> sellers = jdbcTemplate.query("""
-                    SELECT TOP 1 u.id_usuario
-                    FROM dbo.Usuario u
-                    INNER JOIN dbo.Rol r ON r.id_rol = u.id_rol
-                    WHERE u.estado = 1 AND r.nombre_rol IN ('Recepcionista', 'Administrador')
-                    ORDER BY CASE r.nombre_rol WHEN 'Recepcionista' THEN 0 ELSE 1 END, u.id_usuario
-                    """,
-                    (rs, rowNum) -> rs.getInt("id_usuario"));
-            if (sellers.isEmpty()) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT, "No hay un usuario de recepción activo para registrar la venta.");
-            }
-
             Integer saleId = jdbcTemplate.queryForObject("""
                     INSERT INTO dbo.Venta (id_cliente, id_usuario, fecha_venta, total, metodo_pago)
                     OUTPUT INSERTED.id_venta
@@ -83,7 +71,7 @@ public class SaleService {
                     """,
                     Integer.class,
                     new SqlParameterValue(Types.INTEGER, request.idCliente()),
-                    sellers.get(0),
+                    sellerUserId,
                     total,
                     request.metodoPago().trim());
             if (saleId == null) {

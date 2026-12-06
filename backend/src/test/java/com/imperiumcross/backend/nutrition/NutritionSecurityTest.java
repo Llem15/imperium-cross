@@ -24,6 +24,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -32,18 +34,33 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
+import org.mockito.Mockito;
 
+import com.imperiumcross.backend.clients.InscriptionController;
+import com.imperiumcross.backend.clients.InscriptionOptions;
+import com.imperiumcross.backend.clients.InscriptionResponse;
+import com.imperiumcross.backend.clients.InscriptionService;
+import com.imperiumcross.backend.dashboard.DashboardController;
+import com.imperiumcross.backend.dashboard.DashboardQueryService;
+import com.imperiumcross.backend.dashboard.DashboardSummary;
+import com.imperiumcross.backend.security.AuthenticationController;
 import com.imperiumcross.backend.security.DatabaseUserDetailsPasswordService;
 import com.imperiumcross.backend.security.DatabaseUserDetailsService;
 import com.imperiumcross.backend.security.DatabaseUserPrincipal;
 import com.imperiumcross.backend.security.LegacyAwareBcryptPasswordEncoder;
 import com.imperiumcross.backend.security.SecurityConfiguration;
+import com.imperiumcross.backend.scheduling.TrainingAvailableSlot;
 
 /**
  * MockMvc con la SecurityConfiguration real y HTTP Basic, sin base de datos: los usuarios y los
  * registros viven en memoria.
  */
-@WebMvcTest(controllers = NutritionController.class)
+@WebMvcTest(controllers = {
+        NutritionController.class,
+        AuthenticationController.class,
+        DashboardController.class,
+        InscriptionController.class
+})
 @Import({SecurityConfiguration.class, NutritionSecurityTest.TestBeans.class})
 class NutritionSecurityTest {
 
@@ -60,6 +77,9 @@ class NutritionSecurityTest {
     @Autowired
     private SwitchableRecognitionClient recognitionClient;
 
+    @Autowired
+    private InscriptionService inscriptionService;
+
     @BeforeEach
     void resetState() {
         repository.rows.clear();
@@ -75,6 +95,150 @@ class NutritionSecurityTest {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/nutricion/metas").header(HttpHeaders.AUTHORIZATION, basic("socio@test", "otra")))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void currentUserRequiresCredentialsAndReturnsDatabaseRole() throws Exception {
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/auth/me").header(HttpHeaders.AUTHORIZATION, basic("admin@test", PASSWORD)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("admin@test"))
+                .andExpect(jsonPath("$.role").value("ROLE_ADMIN"));
+    }
+
+    @Test
+    void publicRegistrationOptionsNeedNoCredentials() throws Exception {
+        Mockito.when(inscriptionService.options()).thenReturn(new InscriptionOptions(
+                java.util.List.of(new TrainingAvailableSlot(1, java.time.LocalTime.of(18, 0))),
+                Map.of("basico", 1, "premium", 2, "pro", 4)));
+
+        mockMvc.perform(get("/api/inscripciones/opciones"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.disponibilidad[0].diaSemana").value(1))
+                .andExpect(jsonPath("$.disponibilidad[0].horaInicio").value("18:00:00"))
+                .andExpect(jsonPath("$.sesionesPorPlan.pro").value(4));
+    }
+
+    @Test
+    void publicRegistrationReturnsItsPaidApprovalCode() throws Exception {
+        Mockito.when(inscriptionService.register(Mockito.any()))
+                .thenReturn(new InscriptionResponse(12, "482061", "Pagado", 1));
+
+        mockMvc.perform(post("/api/inscripciones")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "nombres": "Ana",
+                                  "apellidos": "Prueba",
+                                  "dni": "12345678",
+                                  "telefono": "912345678",
+                                  "correo": "ana@example.com",
+                                  "contrasena": "clave1234",
+                                  "objetivo": "Ganar fuerza",
+                                  "plan": "basico",
+                                  "metodoPago": "Yape",
+                                  "codigoAprobacion": "482061"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.idPago").value(12))
+                .andExpect(jsonPath("$.codigoAprobacion").value("482061"))
+                .andExpect(jsonPath("$.estadoPago").value("Pagado"));
+    }
+
+    @Test
+    void publicRegistrationReports503WhenTheDatabaseIsUnavailable() throws Exception {
+        Mockito.when(inscriptionService.register(Mockito.any()))
+                .thenThrow(new CannotCreateTransactionException(
+                        "Could not open JDBC Connection for transaction",
+                        new CannotGetJdbcConnectionException("Failed to obtain JDBC Connection")));
+
+        mockMvc.perform(post("/api/inscripciones")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "nombres": "Ana",
+                                  "apellidos": "Prueba",
+                                  "dni": "12345678",
+                                  "telefono": "912345678",
+                                  "correo": "ana@example.com",
+                                  "contrasena": "clave1234",
+                                  "objetivo": "Ganar fuerza",
+                                  "plan": "basico",
+                                  "metodoPago": "Yape",
+                                  "codigoAprobacion": "482061"
+                                }
+                                """))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.detail").value(
+                        "La base de datos no está disponible. Inténtalo nuevamente en unos minutos."));
+    }
+
+    @Test
+    void publicRegistrationRejectsNonNumericApprovalCodes() throws Exception {
+        mockMvc.perform(post("/api/inscripciones")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "nombres": "Ana",
+                                  "apellidos": "Prueba",
+                                  "dni": "12345678",
+                                  "telefono": "912345678",
+                                  "correo": "ana@example.com",
+                                  "contrasena": "clave1234",
+                                  "objetivo": "Ganar fuerza",
+                                  "plan": "basico",
+                                  "metodoPago": "Yape",
+                                  "codigoAprobacion": "12A456"
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void publicCashRegistrationCanRemainPendingWithoutAnApprovalCode() throws Exception {
+        Mockito.when(inscriptionService.register(Mockito.any()))
+                .thenReturn(new InscriptionResponse(13, null, "Pendiente", 0));
+
+        mockMvc.perform(post("/api/inscripciones")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "nombres": "Ana",
+                                  "apellidos": "Prueba",
+                                  "dni": "12345678",
+                                  "telefono": "912345678",
+                                  "correo": "ana@example.com",
+                                  "contrasena": "clave1234",
+                                  "objetivo": "Ganar fuerza",
+                                  "plan": "basico",
+                                  "metodoPago": "Efectivo",
+                                  "codigoAprobacion": ""
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.codigoAprobacion").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.estadoPago").value("Pendiente"));
+    }
+
+    @Test
+    void dashboardSummaryIsRestrictedToAdministrators() throws Exception {
+        mockMvc.perform(get("/api/resumen"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/resumen").header(HttpHeaders.AUTHORIZATION, basic("recepcion@test", PASSWORD)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/resumen").header(HttpHeaders.AUTHORIZATION, basic("admin@test", PASSWORD)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ingresosMensuales").isArray())
+                .andExpect(jsonPath("$.actividad").isArray());
+        mockMvc.perform(get("/api/resumen?mes=2026-10").header(HttpHeaders.AUTHORIZATION, basic("admin@test", PASSWORD)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/resumen?mes=octubre").header(HttpHeaders.AUTHORIZATION, basic("admin@test", PASSWORD)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/resumen?mes=" + java.time.YearMonth.now().plusMonths(1))
+                        .header(HttpHeaders.AUTHORIZATION, basic("admin@test", PASSWORD)))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -317,8 +481,23 @@ class NutritionSecurityTest {
         }
 
         @Bean
+        DashboardQueryService dashboardQueryService() {
+            return new DashboardQueryService(null) {
+                @Override
+                public DashboardSummary summary(java.time.YearMonth month) {
+                    return new DashboardSummary(java.util.List.of(), java.util.List.of(), null);
+                }
+            };
+        }
+
+        @Bean
         NutritionService nutritionService(FakeNutritionRepository repository, SwitchableRecognitionClient client) {
             return new NutritionService(repository, client);
+        }
+
+        @Bean
+        InscriptionService inscriptionService() {
+            return Mockito.mock(InscriptionService.class);
         }
     }
 }

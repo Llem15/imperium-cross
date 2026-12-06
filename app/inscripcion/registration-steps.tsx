@@ -236,8 +236,8 @@ export function ApplicantStep({ data, errors, onChange, onSubmit }: ApplicantSte
           <select {...inputProps("goal")} className={`${controlClasses} pr-2`}>
             <option value="">Seleccionar</option>
             {trainingGoals.map((goal) => (
-              <option key={goal} value={goal}>
-                {goal}
+              <option key={goal.value} value={goal.value}>
+                {goal.label}
               </option>
             ))}
           </select>
@@ -276,7 +276,10 @@ export function ScheduleStep({
   onBack,
   onSubmit,
 }: ScheduleStepProps) {
-  const [activeDay, setActiveDay] = useState<Weekday>(1);
+  // Abre el primer día que tenga cupo.
+  const [activeDay, setActiveDay] = useState<Weekday>(
+    () => weekdays.find((item) => availability[item.id].length > 0)?.id ?? 1,
+  );
   const sessions = scheduledSessions(schedule);
   const day = weekdays.find((item) => item.id === activeDay) ?? weekdays[0];
   const starts = availability[activeDay];
@@ -303,7 +306,7 @@ export function ScheduleStep({
           <span id="schedule-days" className={labelClasses}>
             Día
           </span>
-          <div role="group" aria-labelledby="schedule-days" className="grid grid-cols-5 gap-1.5">
+          <div role="group" aria-labelledby="schedule-days" className="grid grid-cols-6 gap-1.5">
             {weekdays.map((item) => {
               const isActive = item.id === activeDay;
               const hasSession = Boolean(schedule[item.id]);
@@ -436,6 +439,8 @@ type PlanPaymentStepProps = {
   onChangeSchedule: () => void;
   onBack: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  submitting: boolean;
+  submitError?: string;
 };
 
 export function PlanPaymentStep({
@@ -449,11 +454,12 @@ export function PlanPaymentStep({
   onChangeSchedule,
   onBack,
   onSubmit,
+  submitting,
+  submitError,
 }: PlanPaymentStepProps) {
   const sessions = scheduledSessions(schedule);
   const count = sessions.length;
-  const plan = plans.find((item) => item.id === planId);
-  const submitLabel = method === "cash" ? "Finalizar inscripción" : `Pagar S/ ${plan?.price}`;
+  const submitLabel = method === "cash" ? "Registrar inscripción" : "Continuar";
 
   return (
     <form data-ui="registration-form" className={formClasses} onSubmit={onSubmit}>
@@ -484,8 +490,8 @@ export function PlanPaymentStep({
               const sessionsLimit = sessionsByPlan[item.id];
               const isCovered = planCoversSessions(sessionsByPlan, item.id, count);
               const detail = isCovered
-                ? `Hasta ${sessionsLimit} sesiones/semana · 30 días`
-                : `Hasta ${sessionsLimit} sesiones/semana · no cubre tus ${count}`;
+                ? `Hasta ${sessionsLabel(sessionsLimit)}/semana · 30 días`
+                : `Hasta ${sessionsLabel(sessionsLimit)}/semana · no cubre tus ${count}`;
 
               return (
                 <label
@@ -565,11 +571,25 @@ export function PlanPaymentStep({
             );
           })}
         </fieldset>
+        {submitError && (
+          <p
+            role="alert"
+            className="rounded-control border border-brand-start bg-brand-surface px-3.75 py-2
+              text-caption text-brand-start"
+          >
+            {submitError}
+          </p>
+        )}
       </div>
       <div data-ui="registration-actions" className={`${actionsClasses} justify-between`}>
         <BackButton onClick={onBack} />
-        <button className={`${wideButtonClasses} ${primaryActionClasses}`} type="submit">
-          {submitLabel}
+        <button
+          className={`${wideButtonClasses} ${primaryActionClasses}`}
+          type="submit"
+          disabled={submitting}
+          aria-busy={submitting}
+        >
+          {submitting ? "Registrando…" : submitLabel}
         </button>
       </div>
     </form>

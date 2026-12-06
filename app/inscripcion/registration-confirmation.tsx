@@ -1,11 +1,9 @@
 ﻿"use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { plans } from "../landing-content";
 import { actionBaseClasses, primaryActionClasses } from "../ui-styles";
-import { attendanceCodeExample, cashPaymentDeadline } from "./registration-data";
 import {
   formatSession,
   membershipDays,
@@ -25,7 +23,7 @@ export type RegistrationSummary = {
 };
 
 function paymentMethodLabel(payment: PaymentResult) {
-  return payment.method === "card" ? `Tarjeta •••• ${payment.lastFour}` : "Yape";
+  return { card: "Tarjeta", yape: "Yape", cash: "Efectivo" }[payment.method];
 }
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
@@ -37,8 +35,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-// Reloj de pago pendiente
-function PendingIcon() {
+function PaymentStatusIcon({ paid }: { paid: boolean }) {
   return (
     <svg
       width="60"
@@ -50,10 +47,10 @@ function PendingIcon() {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className="mb-1.75 text-status-pending"
+      className={`mb-1.75 ${paid ? "text-status-success" : "text-status-pending"}`}
     >
       <circle cx="12" cy="12" r="10" />
-      <path d="M12 6.5V12l3.5 2" />
+      {paid ? <path d="m7.5 12.5 3 3 6-7" /> : <path d="M12 6.5V12l3.5 2" />}
     </svg>
   );
 }
@@ -69,13 +66,12 @@ export function RegistrationConfirmation({ summary, onClose }: RegistrationConfi
   const [downloadFailed, setDownloadFailed] = useState(false);
   const plan = plans.find((item) => item.id === summary.planId);
   const { payment } = summary;
-  // Con efectivo la cuenta no se activa hasta que paga en el local
-  const isCashPayment = summary.method === "cash" || !payment;
   const sessions = scheduledSessions(summary.schedule);
-  const title = isCashPayment ? "Tu registro fue guardado" : "¡Inscripción completa!";
-  const description = isCashPayment
-    ? "Tu cuenta se activará cuando realices el pago en Imperium Cross (Chosica)."
-    : "Tu pago fue aprobado. Estos son los horarios que elegiste.";
+  const isPaid = payment?.status === "Pagado";
+  const title = isPaid ? "Inscripción confirmada" : "Inscripción registrada";
+  const description = isPaid
+    ? "El pago se registró correctamente."
+    : "El pago quedó pendiente de confirmación presencial.";
   const actionClasses = [
     actionBaseClasses,
     "mt-1.75 min-h-control w-full max-w-75 cursor-pointer text-base hover:brightness-[.94]",
@@ -96,7 +92,8 @@ export function RegistrationConfirmation({ summary, onClose }: RegistrationConfi
     try {
       const { downloadRegistrationReceipt } = await import("./registration-receipt");
       await downloadRegistrationReceipt({
-        operationId: payment.operationId,
+        approvalCode: payment.approvalCode,
+        status: payment.status,
         name: summary.applicantName,
         plan: `Plan ${plan.name} · ${membershipDays} días`,
         method: paymentMethodLabel(payment),
@@ -118,17 +115,7 @@ export function RegistrationConfirmation({ summary, onClose }: RegistrationConfi
         justify-center gap-2 rounded-media bg-white px-[39px] py-8 text-center
         max-compact:px-6 max-compact:py-7"
     >
-      {isCashPayment ? (
-        <PendingIcon />
-      ) : (
-        <Image
-          src="/registration/payment-confirmed.svg"
-          alt=""
-          width={60}
-          height={60}
-          className="mb-1.75"
-        />
-      )}
+      <PaymentStatusIcon paid={isPaid} />
       <h1
         id="registration-title"
         tabIndex={-1}
@@ -143,26 +130,20 @@ export function RegistrationConfirmation({ summary, onClose }: RegistrationConfi
         className="mt-1.75 w-full max-w-75 rounded-control border border-muted
           px-3.75 py-2.5 text-left text-sm"
       >
-        {isCashPayment ? (
+        <SummaryRow label="Plan" value={`${plan.name} · ${membershipDays} días`} />
+        <SummaryRow label="Total" value={amountLabel} />
+        {payment && (
           <>
-            <SummaryRow label="Plan" value={`${plan.name} · ${membershipDays} días`} />
-            <SummaryRow label="Monto a pagar" value={amountLabel} />
-            <SummaryRow label="Paga antes del" value={cashPaymentDeadline} />
-          </>
-        ) : (
-          <>
-            <SummaryRow label="Plan" value={`${plan.name} · ${membershipDays} días`} />
-            <SummaryRow label="Monto" value={amountLabel} />
             <SummaryRow label="Método" value={paymentMethodLabel(payment)} />
-            <SummaryRow label="N.° de operación" value={payment.operationId} />
-            <SummaryRow label="Código de asistencia" value={attendanceCodeExample} />
+            <SummaryRow label="Estado del pago" value={payment.status} />
+            {payment.approvalCode && (
+              <SummaryRow label="Código de aprobación" value={payment.approvalCode} />
+            )}
           </>
         )}
       </dl>
       <div data-ui="confirmation-week" className="mt-1.75 w-full max-w-75 text-left">
-        <h2 className="text-sm font-bold">
-          {isCashPayment ? "Horarios que elegiste" : "Tu semana"}
-        </h2>
+        <h2 className="text-sm font-bold">Horarios que elegiste</h2>
         <ul className="mt-1.5 flex flex-col gap-1.5">
           {sessions.map(({ day, start }) => (
             <li
@@ -176,48 +157,39 @@ export function RegistrationConfirmation({ summary, onClose }: RegistrationConfi
           ))}
         </ul>
         <p className="mt-1.5 text-xs text-muted">
-          Se repiten cada semana hasta el {membershipEndDate()}. Te asignamos un entrenador
-          automáticamente.
+          {isPaid
+            ? `Quedaron reservados y se repiten cada semana hasta el ${membershipEndDate()}. Te asignamos un entrenador automáticamente.`
+            : "Tus horarios se reservarán automáticamente cuando recepción confirme tu pago."}
         </p>
       </div>
-      {isCashPayment ? (
-        <button
-          type="button"
-          onClick={onClose}
-          className={`${actionClasses} ${primaryActionClasses}`}
-        >
-          Entendido
-        </button>
-      ) : (
-        <>
-          <Link href="/login" className={`${actionClasses} ${primaryActionClasses}`}>
-            Ingresar a mi cuenta
-          </Link>
-          <button
-            type="button"
-            onClick={downloadReceipt}
-            disabled={downloading}
-            aria-busy={downloading}
-            className={[
-              actionClasses,
-              "border border-brand-start bg-white text-brand-start",
-              "disabled:cursor-wait disabled:opacity-70",
-            ].join(" ")}
-          >
-            {downloading ? "Generando comprobante…" : "Descargar comprobante"}
-          </button>
-          {downloadFailed && (
-            <p className="text-caption text-brand-start" role="alert">
-              No pudimos generar el comprobante. Intenta de nuevo.
-            </p>
-          )}
-        </>
+      <Link href="/login" className={`${actionClasses} ${primaryActionClasses}`}>
+        Ir al inicio de sesión
+      </Link>
+      <button
+        type="button"
+        onClick={downloadReceipt}
+        disabled={downloading || !payment}
+        aria-busy={downloading}
+        className={[
+          actionClasses,
+          "border border-brand-start bg-white text-brand-start",
+          "disabled:cursor-wait disabled:opacity-70",
+        ].join(" ")}
+      >
+        {downloading ? "Generando constancia…" : "Descargar constancia"}
+      </button>
+      {downloadFailed && (
+        <p className="text-caption text-brand-start" role="alert">
+          No pudimos generar la constancia. Intenta de nuevo.
+        </p>
       )}
-      <p className="text-xs text-muted">
-        {isCashPayment
-          ? "Cuando pagues, te enviaremos a tu correo el comprobante y la confirmación de tu cuenta."
-          : "Te enviamos un correo con tus credenciales de acceso al sistema."}
-      </p>
+      <button
+        type="button"
+        onClick={onClose}
+        className={`${actionClasses} border border-brand-start bg-white text-brand-start`}
+      >
+        Volver
+      </button>
     </section>
   );
 }

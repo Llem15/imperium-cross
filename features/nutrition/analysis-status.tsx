@@ -32,7 +32,7 @@ export function AnalysisError({
       <AlertIcon className="size-9 text-brand-start" />
       <p className="mt-4 text-2xl font-bold">{message}</p>
       <p className="mt-2 text-sm text-muted">
-        Prueba con otra foto en la que el plato se vea completo, de cerca y con buena luz.
+        Intenta con otra foto en la que el plato se vea completo, de cerca y con buena luz.
       </p>
       <div className="mt-6 flex flex-wrap gap-3 max-sm:flex-col">
         <Button onClick={onRetry}>Intentar con otra foto</Button>

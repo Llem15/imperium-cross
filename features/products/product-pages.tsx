@@ -1,5 +1,6 @@
 "use client";
 
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import Image from "next/image";
 import { useEffect, useId, useState } from "react";
 import { SearchField, StatusBadge } from "@/components/dashboard/dashboard-ui";
@@ -20,11 +21,6 @@ import type { ApiProduct } from "@/features/products/catalog-api";
 import { downloadSaleReceipt } from "@/features/products/sale-receipt";
 import { money, newDemoId, paymentLabels, productCategories } from "@/mocks/internal-data";
 import type { PaymentMethod, Product, Sale } from "@/mocks/internal-data";
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 
 function ProductImage({ product }: { product: Product }) {
   const crop =

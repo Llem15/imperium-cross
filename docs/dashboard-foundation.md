@@ -6,18 +6,20 @@ El recuento corresponde a los archivos `page.tsx` de `app/(interno)`: 8 páginas
 
 ## Acceso y navegación
 
-`/login` acepta usuario o correo y una contraseña pública. Rechaza combinaciones incorrectas y lleva a la página inicial del perfil correspondiente. Las cuentas no se muestran en el login:
+`/login` valida el correo y contraseña contra `dbo.Usuario` y lleva a la página inicial según el rol guardado en `dbo.Rol`. Para conservar los alias de las cuentas semilla, el formulario resuelve estos nombres a su correo en la base:
 
-| Perfil        | Usuario              | Contraseña      |
-| ------------- | -------------------- | --------------- |
-| Administrador | `lin.admin`          | `Imperium-demo` |
-| Recepción     | `milagros.recepcion` | `Imperium-demo` |
-| Entrenador    | `pedro.entrenador`   | `Imperium-demo` |
-| Socio         | `melani.cliente`     | `Imperium-demo` |
+| Perfil        | Alias de acceso      | Correo en `dbo.Usuario`                |
+| ------------- | -------------------- | -------------------------------------- |
+| Administrador | `lin.admin`          | `lin.admin@imperiumcross.com`          |
+| Recepción     | `milagros.recepcion` | `milagros.recepcion@imperiumcross.com` |
+| Entrenador    | `pedro.entrenador`   | `pedro.entrenador@imperiumcross.com`   |
+| Socio         | `melani.cliente`     | `melani@gmail.com`                     |
 
-Estas cadenas son fixtures públicos, no secretos ni credenciales reales. No introducir cuentas personales. No se guardan contraseñas, cookies, tokens ni sesiones. Los registros de personal creados desde Usuarios no crean cuentas de acceso. La cabecera permite salir al login; no permite saltar directamente entre perfiles.
+Para configurar una clave cifrada local, sigue las instrucciones de configuración del frontend en [backend/README.md](../backend/README.md); `.env.local` no se debe subir a Git.
 
-Las rutas siguen abiertas y pueden visitarse por URL: el formulario organiza el recorrido de demostración y no proporciona seguridad. La autenticación y los permisos deberán implementarse en servidor en otra etapa.
+También se puede ingresar cualquier correo existente en `dbo.Usuario`, como `juan.perez@gmail.com`. La contraseña siempre es la de esa cuenta en la base; ya no hay una contraseña universal de demostración. Next.js reenvía las llamadas a la API mediante un proxy del mismo origen y guarda la credencial cifrada en una cookie `HttpOnly`, con vencimiento de ocho horas. La contraseña no se guarda en `localStorage` ni se devuelve al navegador. Salir elimina la cookie. Los registros de personal creados desde Usuarios no crean cuentas de acceso.
+
+El shell no protege por sí solo las páginas por URL; los datos se protegen en el backend mediante Spring Security. `GET /api/resumen` solo permite el rol Administrador. El servidor de la API debe mantenerse local durante desarrollo.
 
 | Perfil        | Rutas y contenido                                                                                                                                                                                                                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -32,7 +34,8 @@ Los grupos `(acceso)` e `(interno)` organizan rutas y layouts. `DashboardShell` 
 
 - `components/dashboard/`: shell, tablas, búsqueda, estados, formularios y acciones compartidas.
 - `components/ui/dialog.tsx`: diálogo nativo con Escape, cierre exterior, foco inicial, retorno al origen y bloqueo del scroll de fondo.
-- `features/access/`: formulario de acceso ficticio.
+- `features/access/`: formulario conectado a la autenticación de la base de datos.
+- `features/api/` y `app/api/`: sesión cifrada y proxy del mismo origen que reenvía las credenciales al backend.
 - `features/administration/`, `features/members/`, `features/products/` y `features/training/`: páginas e interacciones por funcionalidad.
 - `features/demo/`: contexto React que comparte el escenario entre páginas y perfiles. Está en el layout raíz para conservar cambios al salir al login y entrar con otra cuenta.
 - `features/members/api-client-list.tsx`: listado de socios de administración y recepción, alimentado por `GET /api/clientes`; el formulario crea y edita datos personales. Administración puede desactivar sin borrar el historial.
@@ -57,7 +60,7 @@ El entrenador consulta sus clientes, administra ejercicios, crea rutinas con ser
 
 El socio consulta su perfil, asistencia, catálogo e historial. La renovación actualiza solo el escenario local. Los comprobantes descargables son PDF ficticios generados en el navegador con `jspdf`, sin enviar datos a ningún servidor; la librería, el logo y las fuentes de `public/fonts/` se cargan solo al descargar.
 
-Los importes se guardan en céntimos. La fecha del escenario es `2026-12-07`, independiente del reloj del equipo. Los ingresos mensuales y la actividad inicial del dashboard son agregados ilustrativos; los contadores de socios se derivan del estado compartido.
+Los importes se guardan en céntimos. La fecha de algunas pantallas de demostración es `2026-12-07`, independiente del reloj del equipo. `/admin` obtiene clientes, membresías, ingresos mensuales y actividad desde SQL Server; otras pantallas aún combinan datos de demostración y datos conectados según se indica arriba.
 
 ## Referencia y adaptaciones
 

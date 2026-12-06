@@ -1,8 +1,10 @@
 "use client";
 
+import { apiBaseUrl } from "@/features/api/api-base-url";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, ManagementPanel } from "@/components/dashboard/management-ui";
-import { parseApiMemberships } from "@/features/members/membership-api-model";
+import { SearchField } from "@/components/dashboard/dashboard-ui";
+import { Button, DataTable, ManagementPanel } from "@/components/dashboard/management-ui";
+import { parseApiMemberships, shortDate } from "@/features/members/membership-api-model";
 import type { ApiMembership } from "@/features/members/membership-api-model";
 import { parseTrainingAvailability, parseTrainingReservations } from "./training-reservation-model";
 import type {
@@ -11,10 +13,6 @@ import type {
   TrainingSlot,
 } from "./training-reservation-model";
 
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/+$/,
-  "",
-);
 const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const control =
   "mt-2 min-h-10 w-full rounded-control border border-muted bg-white px-3 py-2 text-sm";
@@ -54,6 +52,28 @@ function timeText(value: string) {
   return value.slice(0, 5);
 }
 
+const shortWeekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+/** "19:00" → "19:00 – 20:00" (sesiones de 60 minutos). */
+function hourRange(value: string) {
+  const hour = Number(value.slice(0, 2));
+  return `${timeText(value)} – ${String(hour + 1).padStart(2, "0")}:${value.slice(3, 5)}`;
+}
+
+type ReservationView = "vigentes" | "finalizadas" | "canceladas";
+
+/** Vigente: activa y todavía dentro de su membresía; finalizada: activa pero ya terminó. */
+function reservationView(reservation: TrainingReservation, today: string): ReservationView {
+  if (reservation.estado === "Cancelada") return "canceladas";
+  return reservation.fechaFin < today ? "finalizadas" : "vigentes";
+}
+
+const viewLabels: Record<ReservationView, string> = {
+  vigentes: "Vigentes",
+  finalizadas: "Finalizadas",
+  canceladas: "Canceladas",
+};
+
 export function TrainingReservationManager() {
   const [memberships, setMemberships] = useState<ApiMembership[]>([]);
   const [reservations, setReservations] = useState<TrainingReservation[]>([]);
@@ -71,6 +91,8 @@ export function TrainingReservationManager() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [reload, setReload] = useState(0);
+  const [view, setView] = useState<ReservationView>("vigentes");
+  const [query, setQuery] = useState("");
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
     const [membershipResponse, reservationResponse] = await Promise.all([
@@ -300,9 +322,9 @@ export function TrainingReservationManager() {
       subtitle="Agenda recurrente de sesiones de 60 minutos. El sistema elige automáticamente al entrenador."
     >
       <div className="mt-6 rounded-control border border-status-info bg-brand-surface p-4 text-sm">
-        Esta gestión es administrativa. El socio aún no puede reservar directamente: el acceso
-        requiere autenticación real. Básico mantiene horario fijo; Premium permite cambios cada 15
-        días y Pro cada 7 días.
+        Los socios eligen sus horarios al inscribirse; aquí Administración crea, cambia o cancela
+        reservas. Básico mantiene horario fijo; Premium permite cambios cada 15 días y Pro cada 7
+        días.
       </div>
       {error && (
         <p role="alert" className="mt-5 text-sm text-red-700">
@@ -502,103 +524,174 @@ export function TrainingReservationManager() {
         </section>
       )}
 
-      <section className="mt-8">
-        <h2 className="text-base font-bold">Reservas registradas</h2>
-        {loading ? (
-          <p role="status" className="py-12 text-center text-sm text-muted">
-            Cargando reservas...
-          </p>
-        ) : reservations.length === 0 ? (
-          <p
-            role="status"
-            className="mt-4 rounded-control border border-line p-5 text-sm text-muted"
-          >
-            Todavía no hay reservas.
-          </p>
-        ) : (
-          <div className="mt-4 max-w-full overflow-x-auto">
-            <table className="w-full min-w-[1050px] border-collapse text-left text-sm">
-              <caption className="sr-only">Reservas recurrentes</caption>
-              <thead className="border-b border-line">
-                <tr>
-                  {[
-                    "Cliente / plan",
-                    "Día y hora",
-                    "Entrenador asignado",
-                    "Vigencia",
-                    "Sesiones",
-                    "Cambio de horario",
-                    "Acciones",
-                  ].map((heading) => (
-                    <th key={heading} scope="col" className="px-3 py-3 font-semibold">
-                      {heading}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {reservations.map((reservation) => {
-                  const membership = memberships.find(
-                    (item) => item.idMembresia === reservation.idMembresia,
-                  );
-                  return (
-                    <tr key={reservation.idReserva} className="border-b border-line align-top">
-                      <td className="px-3 py-4">
-                        <div className="font-semibold">{reservation.nombreCliente}</div>
-                        <div className="mt-1 text-muted">
-                          {membership?.nombrePlan ?? `Membresía ${reservation.idMembresia}`}
-                        </div>
-                        <div className="mt-1 text-muted">
-                          {reservation.estado === "Activa" ? "Activa" : "Cancelada"}
-                        </div>
-                      </td>
-                      <td className="px-3 py-4">
-                        {weekdays[reservation.diaSemana - 1]} · {timeText(reservation.horaInicio)}
-                      </td>
-                      <td className="px-3 py-4">{reservation.nombreEntrenador}</td>
-                      <td className="px-3 py-4">
-                        {reservation.fechaInicio} – {reservation.fechaFin}
-                      </td>
-                      <td className="px-3 py-4">{reservation.sesionesReservadas}</td>
-                      <td className="px-3 py-4">
-                        {reservation.periodoCambioHorarioDias === 0
-                          ? "Fijo por ciclo"
-                          : reservation.puedeCambiarHorario
-                            ? "Disponible"
-                            : `Desde ${reservation.fechaSiguienteCambio ?? "próximo periodo"}`}
-                      </td>
-                      <td className="px-3 py-4">
-                        {reservation.estado === "Activa" ? (
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              small
-                              variant="outline"
-                              disabled={busy || !reservation.puedeCambiarHorario}
-                              onClick={() => startChange(reservation)}
-                            >
-                              Cambiar
-                            </Button>
-                            <Button
-                              small
-                              variant="danger"
-                              disabled={busy}
-                              onClick={() => cancelReservation(reservation)}
-                            >
-                              Cancelar
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <ReservationList
+        reservations={reservations}
+        memberships={memberships}
+        loading={loading}
+        busy={busy}
+        view={view}
+        query={query}
+        onViewChange={setView}
+        onQueryChange={setQuery}
+        onChange={startChange}
+        onCancel={cancelReservation}
+      />
     </ManagementPanel>
+  );
+}
+
+/** Reservas registradas, separadas por estado, con búsqueda y paginación. */
+function ReservationList({
+  reservations,
+  memberships,
+  loading,
+  busy,
+  view,
+  query,
+  onViewChange,
+  onQueryChange,
+  onChange,
+  onCancel,
+}: {
+  reservations: TrainingReservation[];
+  memberships: ApiMembership[];
+  loading: boolean;
+  busy: boolean;
+  view: ReservationView;
+  query: string;
+  onViewChange: (view: ReservationView) => void;
+  onQueryChange: (query: string) => void;
+  onChange: (reservation: TrainingReservation) => void;
+  onCancel: (reservation: TrainingReservation) => void;
+}) {
+  // Sin fecha durante el prerender (cargando): se calcula ya en el navegador.
+  const today = loading ? "" : dateToday();
+  const counts = { vigentes: 0, finalizadas: 0, canceladas: 0 };
+  reservations.forEach((reservation) => counts[reservationView(reservation, today)]++);
+  const text = query.trim().toLowerCase();
+  const rows = reservations
+    .filter((reservation) => reservationView(reservation, today) === view)
+    .filter(
+      (reservation) =>
+        !text ||
+        `${reservation.nombreCliente} ${reservation.nombreEntrenador}`.toLowerCase().includes(text),
+    )
+    .sort(
+      (a, b) =>
+        a.diaSemana - b.diaSemana ||
+        a.horaInicio.localeCompare(b.horaInicio) ||
+        a.nombreCliente.localeCompare(b.nombreCliente),
+    )
+    .map((reservation) => ({ ...reservation, id: String(reservation.idReserva) }));
+
+  return (
+    <section className="mt-8" aria-labelledby="reservations-title">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 id="reservations-title" className="text-base font-bold">
+          Reservas registradas
+        </h2>
+        <SearchField value={query} onChange={onQueryChange} label="Buscar cliente o entrenador" />
+      </div>
+      <div role="group" aria-label="Filtrar reservas" className="mt-4 flex flex-wrap gap-2">
+        {(Object.keys(viewLabels) as ReservationView[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={view === key}
+            onClick={() => onViewChange(key)}
+            className={`min-h-9 cursor-pointer rounded-full border px-4 text-sm ${
+              view === key
+                ? "border-brand-start bg-brand-start text-white"
+                : "border-line bg-white text-ink hover:border-brand-start"
+            }`}
+          >
+            {viewLabels[key]}
+            {loading ? "" : ` (${counts[key]})`}
+          </button>
+        ))}
+      </div>
+      {loading ? (
+        <p role="status" className="py-12 text-center text-sm text-muted">
+          Cargando reservas...
+        </p>
+      ) : (
+        <div className="-mt-12 max-md:-mt-4">
+          <DataTable
+            rows={rows}
+            caption={`Reservas ${viewLabels[view].toLowerCase()}`}
+            minWidth={760}
+            columns={[
+              {
+                label: "Cliente",
+                render: (row) => (
+                  <div className="py-2">
+                    <div className="font-semibold">{row.nombreCliente}</div>
+                    <div className="text-xs text-muted">
+                      {memberships.find((item) => item.idMembresia === row.idMembresia)
+                        ?.nombrePlan ?? `Membresía ${row.idMembresia}`}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                label: "Horario",
+                render: (row) => (
+                  <div className="py-2">
+                    <div>
+                      {shortWeekdays[row.diaSemana - 1]} {hourRange(row.horaInicio)}
+                    </div>
+                    <div className="text-xs text-muted">{row.nombreEntrenador}</div>
+                  </div>
+                ),
+              },
+              {
+                label: "Vigencia",
+                render: (row) => `${shortDate(row.fechaInicio)} – ${shortDate(row.fechaFin)}`,
+              },
+              {
+                label: "Sesiones",
+                render: (row) => (
+                  <div className="py-2">
+                    <div>{view === "vigentes" ? `${row.sesionesReservadas} por delante` : "—"}</div>
+                    {view === "vigentes" && (
+                      <div className="text-xs text-muted">
+                        {row.periodoCambioHorarioDias === 0
+                          ? "Horario fijo"
+                          : row.puedeCambiarHorario
+                            ? "Puede cambiar"
+                            : row.fechaSiguienteCambio
+                              ? `Cambio desde ${shortDate(row.fechaSiguienteCambio)}`
+                              : "Cambio en el próximo periodo"}
+                      </div>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                label: "Acciones",
+                render: (row) =>
+                  view === "vigentes" ? (
+                    <div className="flex gap-2">
+                      <Button
+                        small
+                        variant="outline"
+                        disabled={busy || !row.puedeCambiarHorario}
+                        onClick={() => onChange(row)}
+                      >
+                        Cambiar
+                      </Button>
+                      <Button small variant="danger" disabled={busy} onClick={() => onCancel(row)}>
+                        Cancelar
+                      </Button>
+                    </div>
+                  ) : (
+                    <span className="text-muted">—</span>
+                  ),
+              },
+            ]}
+          />
+        </div>
+      )}
+    </section>
   );
 }

@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { TrackingPage } from "@/features/training/tracking-page";
+import { TrainerTracking } from "@/features/training/trainer-portal";
 
 export const metadata: Metadata = { title: "Seguimiento | Imperium Cross" };
 
 export default function Page() {
-  return <TrackingPage />;
+  return <TrainerTracking />;
 }

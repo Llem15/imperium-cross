@@ -107,9 +107,13 @@ export function RegistrationForm({ initialPlanId, onClose }: RegistrationFormPro
           planId={registration.planId}
           method={registration.method}
           schedule={registration.schedule}
+          approvalCode={registration.approvalCode}
+          onApprovalCodeChange={registration.updateApprovalCode}
           onChangeMethod={() => registration.goToStep(3)}
           onBack={() => registration.goToStep(3)}
-          onApproved={registration.completePayment}
+          onSubmit={registration.submitRegistration}
+          submitting={registration.registrationSubmitting}
+          error={registration.registrationError}
         />
       );
     }
@@ -126,6 +130,8 @@ export function RegistrationForm({ initialPlanId, onClose }: RegistrationFormPro
         onChangeSchedule={() => registration.goToStep(2)}
         onBack={() => registration.goToStep(2)}
         onSubmit={registration.continueRegistration}
+        submitting={registration.registrationSubmitting}
+        submitError={registration.registrationError}
       />
     );
   }

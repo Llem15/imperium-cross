@@ -4,6 +4,7 @@ import {
   formatSession,
   maxWeeklySessions,
   membershipEndDate,
+  normalizeApprovalCode,
   planCoversSessions,
   planForSessions,
   removeSession,
@@ -88,7 +89,7 @@ describe("datos del solicitante", () => {
     password: "clave1234",
     phone: "987654321",
     dni: "12345678",
-    goal: "Ganar fuerza",
+    goal: "Fuerza",
   };
 
   it("acepta datos válidos", () => {
@@ -104,8 +105,22 @@ describe("datos del solicitante", () => {
     },
   );
 
+  it("solo acepta objetivos que existen como rutina en la base", () => {
+    expect(validateApplicant({ ...applicant, goal: "Perdida de peso" }).goal).toBeUndefined();
+    expect(validateApplicant({ ...applicant, goal: "Ganar fuerza" }).goal).toBe(
+      "Selecciona una opción de la lista.",
+    );
+  });
+
   it("acepta contraseñas con tildes y ñ", () => {
     expect(validateApplicant({ ...applicant, password: "contraseña1" }).password).toBeUndefined();
+  });
+});
+
+describe("código de aprobación", () => {
+  it("conserva solo seis dígitos", () => {
+    expect(normalizeApprovalCode("48a20-61")).toBe("482061");
+    expect(normalizeApprovalCode("12345678")).toBe("123456");
   });
 });
 

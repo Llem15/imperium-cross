@@ -16,5 +16,6 @@ public record MembershipPaymentSummary(
         Integer idPago,
         BigDecimal monto,
         String metodoPago,
-        String estadoPago) {
+        String estadoPago,
+        String codigoOperacion) {
 }

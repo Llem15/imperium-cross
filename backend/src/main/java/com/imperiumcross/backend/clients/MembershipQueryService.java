@@ -8,8 +8,12 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+
+import com.imperiumcross.backend.scheduling.TrainingReservationQueryService;
+import com.imperiumcross.backend.scheduling.TrainingReservationRequest;
 
 @Service
 public class MembershipQueryService {
@@ -31,13 +35,14 @@ public class MembershipQueryService {
                    pago.id_pago,
                    pago.monto,
                    pago.metodo_pago,
-                   pago.estado_pago
+                   pago.estado_pago,
+                   pago.codigo_operacion
             FROM dbo.Membresia m
             INNER JOIN dbo.Cliente c ON c.id_cliente = m.id_cliente
             INNER JOIN dbo.Usuario u ON u.id_usuario = c.id_usuario
             INNER JOIN dbo.PlanMembresia p ON p.id_plan = m.id_plan
             OUTER APPLY (
-                SELECT TOP 1 pg.id_pago, pg.monto, pg.metodo_pago, pg.estado_pago
+                SELECT TOP 1 pg.id_pago, pg.monto, pg.metodo_pago, pg.estado_pago, pg.codigo_operacion
                 FROM dbo.Pago pg
                 WHERE pg.id_membresia = m.id_membresia
                 ORDER BY pg.id_pago DESC
@@ -45,10 +50,14 @@ public class MembershipQueryService {
             ORDER BY m.fecha_inicio DESC, m.id_membresia DESC
             """;
 
-    private final JdbcTemplate jdbcTemplate;
+    private static final String[] DAY_NAMES = {"Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"};
 
-    public MembershipQueryService(JdbcTemplate jdbcTemplate) {
+    private final JdbcTemplate jdbcTemplate;
+    private final TrainingReservationQueryService reservationService;
+
+    public MembershipQueryService(JdbcTemplate jdbcTemplate, TrainingReservationQueryService reservationService) {
         this.jdbcTemplate = jdbcTemplate;
+        this.reservationService = reservationService;
     }
 
     public List<MembershipPaymentSummary> findAll() {
@@ -68,12 +77,51 @@ public class MembershipQueryService {
                     nullablePaymentId,
                     rs.getBigDecimal("monto"),
                     rs.getString("metodo_pago"),
-                    rs.getString("estado_pago"));
+                    rs.getString("estado_pago"),
+                    rs.getString("codigo_operacion"));
         });
     }
 
-    @Transactional
+    /**
+     * Inscripción o renovación registrada por Administración o Recepción. Si el cliente tiene una
+     * membresía pagada vigente, la nueva empieza al día siguiente de su vencimiento (no se pierden
+     * días pagados); no se admite un segundo pago pendiente ni una segunda renovación programada.
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
     public int create(MembershipRequest request) {
+        Integer waiting = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM dbo.Membresia
+                WHERE id_cliente = ?
+                  AND (estado = 'Pendiente'
+                       OR (estado = 'Programada' AND fecha_inicio > CAST(GETDATE() AS DATE)))
+                """, Integer.class, request.idCliente());
+        if (waiting != null && waiting > 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Este cliente ya tiene un pago pendiente o una renovación programada. "
+                            + "Confírmalo o anúlalo antes de registrar otra membresía.");
+        }
+        return create(request, PaymentReferenceGenerator.generate(), nextStartDate(request.idCliente()));
+    }
+
+    /** Día siguiente al vencimiento de la última membresía pagada vigente, o hoy si no tiene. */
+    public LocalDate nextStartDate(int clientId) {
+        LocalDate today = LocalDate.now();
+        LocalDate lastPaidEnd = jdbcTemplate.queryForObject("""
+                SELECT MAX(fecha_fin) FROM dbo.Membresia
+                WHERE id_cliente = ? AND estado IN ('Activa', 'Programada')
+                """, LocalDate.class, clientId);
+        return lastPaidEnd != null && !lastPaidEnd.isBefore(today) ? lastPaidEnd.plusDays(1) : today;
+    }
+
+    @Transactional
+    public int create(MembershipRequest request, String operationReference) {
+        return create(request, operationReference, LocalDate.now());
+    }
+
+    /** Igual que {@link #create(MembershipRequest, String)}, con una fecha de inicio explícita (renovaciones). */
+    @Transactional
+    public int create(MembershipRequest request, String operationReference, LocalDate startDate) {
         Integer activeClientCount = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
                 FROM dbo.Cliente c
@@ -96,7 +144,6 @@ public class MembershipQueryService {
         }
 
         PlanDetails plan = plans.get(0);
-        LocalDate startDate = LocalDate.now();
         LocalDate endDate = startDate.plusDays(plan.durationDays());
         Integer membershipId = jdbcTemplate.queryForObject("""
                 INSERT INTO dbo.Membresia
@@ -112,14 +159,15 @@ public class MembershipQueryService {
 
         Integer paymentId = jdbcTemplate.queryForObject("""
                 INSERT INTO dbo.Pago
-                    (id_membresia, monto, metodo_pago, tipo_pago, estado_pago)
+                    (id_membresia, monto, metodo_pago, tipo_pago, estado_pago, codigo_operacion)
                 OUTPUT INSERTED.id_pago
-                VALUES (?, ?, ?, 'Membresia', 'Pendiente')
+                VALUES (?, ?, ?, 'Membresia', 'Pendiente', ?)
                 """,
                 Integer.class,
                 membershipId,
                 plan.price(),
-                request.metodoPago());
+                request.metodoPago(),
+                operationReference);
 
         return paymentId;
     }
@@ -208,6 +256,7 @@ public class MembershipQueryService {
                         HttpStatus.CONFLICT,
                         "No se pudo cerrar la membresía anterior de forma consistente.");
             }
+            deletePendingSchedules(membershipId);
         } else {
             Integer scheduledCount = jdbcTemplate.queryForObject("""
                     SELECT COUNT(*)
@@ -241,12 +290,13 @@ public class MembershipQueryService {
                 Date.valueOf(endDate));
         jdbcTemplate.update("""
                 INSERT INTO dbo.Pago
-                    (id_membresia, monto, metodo_pago, tipo_pago, estado_pago)
-                VALUES (?, ?, ?, 'Membresia', 'Pendiente')
+                    (id_membresia, monto, metodo_pago, tipo_pago, estado_pago, codigo_operacion)
+                VALUES (?, ?, ?, 'Membresia', 'Pendiente', ?)
                 """,
                 newMembershipId,
                 plan.price(),
-                request.metodoPago());
+                request.metodoPago(),
+                PaymentReferenceGenerator.generate());
     }
 
     @Transactional
@@ -299,10 +349,58 @@ public class MembershipQueryService {
                     HttpStatus.CONFLICT,
                     "No se pudo cancelar la membresía de forma consistente.");
         }
+        deletePendingSchedules(membershipId);
     }
 
+    /** Guarda los horarios elegidos en una inscripción en efectivo hasta que se confirme su pago. */
+    public void savePendingSchedules(int membershipId, List<InscriptionSchedule> schedules) {
+        for (InscriptionSchedule schedule : schedules) {
+            jdbcTemplate.update("""
+                    INSERT INTO dbo.HorarioPendiente (id_membresia, dia_semana, hora_inicio)
+                    VALUES (?, ?, ?)
+                    """,
+                    membershipId,
+                    schedule.diaSemana(),
+                    schedule.horaInicio());
+        }
+    }
+
+    /** Reserva los horarios pendientes de la membresía de este pago y los descarta de la espera. */
+    private PaymentConfirmation reservePendingSchedules(int paymentId) {
+        Integer membershipId = jdbcTemplate.queryForObject(
+                "SELECT id_membresia FROM dbo.Pago WHERE id_pago = ?", Integer.class, paymentId);
+        if (membershipId == null) return PaymentConfirmation.NONE;
+        List<InscriptionSchedule> pending = jdbcTemplate.query("""
+                SELECT dia_semana, hora_inicio FROM dbo.HorarioPendiente
+                WHERE id_membresia = ? ORDER BY dia_semana
+                """,
+                (rs, rowNum) -> new InscriptionSchedule(
+                        rs.getInt("dia_semana"), rs.getTime("hora_inicio").toLocalTime()),
+                membershipId);
+        if (pending.isEmpty()) return PaymentConfirmation.NONE;
+
+        int reserved = 0;
+        List<String> withoutRoom = new java.util.ArrayList<>();
+        for (InscriptionSchedule schedule : pending) {
+            boolean ok = reservationService.reserveIfAvailable(new TrainingReservationRequest(
+                    membershipId, schedule.diaSemana(), schedule.horaInicio()));
+            if (ok) reserved++;
+            else withoutRoom.add(DAY_NAMES[schedule.diaSemana() - 1] + " " + schedule.horaInicio());
+        }
+        deletePendingSchedules(membershipId);
+        return new PaymentConfirmation(reserved, List.copyOf(withoutRoom));
+    }
+
+    private void deletePendingSchedules(int membershipId) {
+        jdbcTemplate.update("DELETE FROM dbo.HorarioPendiente WHERE id_membresia = ?", membershipId);
+    }
+
+    /**
+     * Marca el pago como Pagado, activa (o programa) la membresía y, si venía de una inscripción
+     * en efectivo, reserva en ese momento los horarios que el socio había elegido.
+     */
     @Transactional
-    public void confirmPayment(int paymentId) {
+    public PaymentConfirmation confirmPayment(int paymentId) {
         List<PaymentState> payments = jdbcTemplate.query("""
                 SELECT pg.estado_pago,
                        m.estado AS estado_membresia,
@@ -323,7 +421,7 @@ public class MembershipQueryService {
         }
 
         PaymentState payment = payments.get(0);
-        if ("Pagado".equals(payment.paymentStatus())) return;
+        if ("Pagado".equals(payment.paymentStatus())) return PaymentConfirmation.NONE;
         if (!"Pendiente".equals(payment.paymentStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se pueden confirmar pagos pendientes.");
         }
@@ -358,6 +456,7 @@ public class MembershipQueryService {
                     HttpStatus.CONFLICT,
                     "No se pudo confirmar el pago y activar la membresía de forma consistente.");
         }
+        return reservePendingSchedules(paymentId);
     }
 
     private record PlanDetails(int durationDays, BigDecimal price) {}

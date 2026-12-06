@@ -247,6 +247,26 @@ export type FormField = {
   autoComplete?: string;
 };
 
+/**
+ * Contraseña de acceso de una cuenta creada por el personal: obligatoria al crearla y opcional
+ * al editar (si se llena, la restablece). El backend aplica la misma regla que la inscripción.
+ */
+export function accountPasswordField(creating: boolean): FormField {
+  return {
+    name: "contrasena",
+    label: creating ? "Contraseña inicial" : "Nueva contraseña (opcional)",
+    type: "password",
+    required: creating,
+    minLength: 8,
+    maxLength: 72,
+    wide: true,
+    placeholder: creating
+      ? "Mínimo 8 caracteres, con letras y números"
+      : "Déjala vacía para no cambiarla",
+    autoComplete: "new-password",
+  };
+}
+
 export function RecordForm({
   title,
   subtitle,
